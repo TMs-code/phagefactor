@@ -22,7 +22,7 @@ input/
 ├── fasta/
 │   ├── CJIE1.fasta            # one nucleotide FASTA per prophage (>name on the header)
 │   └── CJIE2.fasta
-└── prophage_list.txt          # the prophage basenames, one per line (CJIE1 / CJIE2)
+└── prophage_list.txt          # optional: fixes the set and order (else the file names)
 ```
 The mode is auto-detected (`genome`). Run: copy `input/` into a project (`phagefactor init`), then `phagefactor run`.
 

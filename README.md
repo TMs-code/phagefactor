@@ -33,10 +33,10 @@ crashed run resumes where it stopped.
 | | command | databases |
 |---|---|---|
 | **Cluster** (production) | `phagefactor run --slurm` | afdb50 + pdb100 + swissprot |
-| **One machine** (testing, small datasets) | `phagefactor run` | pdb100 + swissprot (~5.5 GB) |
+| **One machine** (testing, small datasets) | `phagefactor run` | pdb100 + swissprot (~8 GB) |
 | **No FoldSeek databases** | `--config search_mode=webapi` | none (public FoldSeek server) |
 
-afdb50 (~60 GB, plus a ~350 GB index loaded into RAM on a 256 GB node) makes
+afdb50 (~550 GB indexed, with a ~196 GB index loaded into RAM on a 256 GB node) makes
 full-depth annotation a cluster job; its `_ca` files can be deleted.
 `search_mode=webapi` searches the same three databases on the public FoldSeek
 server, after folding with ESMFold (proteins ≤ 400 aa).
@@ -86,7 +86,7 @@ phagefactor databases /data/phagefactor_db --pharokka --phold --pdb100 --swisspr
 layout, to run with plain Snakemake or combine with other workflows):
 
 ```bash
-snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.2.0
+snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.3.0
 cd myjob     # edit config/config.yaml (databases.db_root), put the FASTAs in input/fasta/
 snakemake --cores all --sdm conda
 ```
@@ -118,8 +118,9 @@ A **project dir** holds the settings, the input and the runs.
 
 ```bash
 phagefactor init myjob           # myjob/config/{config,workflow}.yaml + myjob/input/
-cp my_prophages/*.fasta myjob/input/fasta/
-ls myjob/input/fasta | sed 's/\.fasta$//' > myjob/input/prophage_list.txt   # genome mode
+cp my_prophages/*.fasta myjob/input/fasta/     # genome mode: the file names are the
+                                               # prophage names (see docs/modes.md to
+                                               # run a subset or fix the order)
 cd myjob
 phagefactor run -n               # dry run: what would run
 phagefactor run --slurm          # SLURM, from the login node (inside tmux/screen)
@@ -162,7 +163,7 @@ curated `final_product`/`short_name`, the **evidence category**, and full tracea
 `<run_dir>/04_output/report.html` — the interactive report, one self-contained file that
 opens in any browser offline: a genome map per prophage coloured by function, a
 searchable/filterable table, and per gene the evidence behind the call (Phold, FoldSeek
-top-3, curation reason, phynteny). For a run made before version 1.1:
+top-3, curation reason, phynteny). Rebuild it for any run dir with
 `python scripts/09_report.py --run_dir <run_dir>`.
 
 Plus `updated_prophages.gb` (GenBank with `/product`, `/function`, `/note` provenance),
@@ -181,8 +182,9 @@ rule that decided each gene (`curation_action`) and why (`curation_explanation`)
 Ambiguous genes go to review instead of being guessed.
 
 - **Evidence is weighed, not just collected.** Each FoldSeek hit is rated
-  CONFIDENT / GOOD / BORDERLINE / WEAK from its e-value, score and agreement among
-  the top-3 hits. A BORDERLINE hit never names a gene on its own.
+  CONFIDENT / GOOD / BORDERLINE / NO_HIT from its e-value and the agreement among the
+  top-3 hits; the raw score only ranks and breaks ties. A BORDERLINE hit names a gene
+  only when the match covers its target and the top-3 agree, and that call goes to review.
 - **Phage-aware ranking.** Hits naming a phage function are ranked up (×2 / ×1.5),
   uninformative labels down; the boost never lifts a weak hit above a confident one.
 - **Taxonomy-aware.** Each hit's domain comes from the FoldSeek lineage or NCBI
@@ -199,6 +201,12 @@ Ambiguous genes go to review instead of being guessed.
   review) and labels renamed by a naming rule (`rules.UPGRADE_RULES`).
 - **Reference sub-databases are weighed by identity.** A Phold hit to NetFlaX, VFDB
   or CARD below 40% identity yields to a confident FoldSeek call that names a function.
+- **A name must be transferable.** A FoldSeek name taken from a target much longer than
+  the query describes a fragment, not the protein: it is flagged `[review: partial-target]`
+  and not merged with Phold's.
+- **Weak calls are decided, not dropped.** A borderline FoldSeek-only name is resolved on
+  target coverage and top-3 agreement; whichever way it goes, the gene carries the reason
+  it was kept or withheld, and goes to review.
 
 All vocabulary lives in `scripts/lib/lexicon.py` (word-lists, order irrelevant) and
 `scripts/lib/rules.py` (ordered rules: name upgrades, PHROG category, `short_name`).

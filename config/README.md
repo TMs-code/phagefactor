@@ -14,8 +14,9 @@ Full reference: [`docs/configure.md`](../docs/configure.md).
 
 Put the sequences in `input/fasta/` next to `config/`:
 
-- **genome mode:** one nucleotide FASTA per prophage, plus `input/prophage_list.txt`
-  with one prophage name (FASTA file stem) per line;
+- **genome mode:** one nucleotide FASTA per prophage, named `<NAME>.fasta`; the
+  prophage names are the file names, sorted. Add `input/prophage_list.txt` (one name
+  per line) only to run a subset of `fasta/` or to fix the order;
 - **protein mode:** one or more protein FASTA files (`.faa`);
 - **pangenome mode:** one nucleotide FASTA of gene sequences.
 

@@ -10,7 +10,8 @@ Genome mode: merge the per-prophage PHold outputs (01_phold/<NAME>/) into
   phold_3di.fasta        3Di sequences of every prophage (input of step 02)
   phold_aa.fasta         amino-acid sequences of every prophage
 
-Prophages are taken in the order of <input>/prophage_list.txt.
+Prophages are taken in config.PROPHAGE_NAMES order: <input>/prophage_list.txt when
+that file exists, otherwise the <NAME>.fasta file names in <input>/fasta/, sorted.
 """
 
 import sys
@@ -65,7 +66,7 @@ def _find_cluster_phold_tsvs():
 
 
 def _merge_fasta(suffix: str, out: Path) -> None:
-    """Concatenate 01_phold/<NAME>/<NAME>_<suffix>.fasta in prophage_list order."""
+    """Concatenate 01_phold/<NAME>/<NAME>_<suffix>.fasta in PROPHAGE_NAMES order."""
     found, n_seq = 0, 0
     with open(out, "w") as fh:
         for name in PROPHAGE_NAMES:

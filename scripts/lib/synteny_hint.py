@@ -34,7 +34,11 @@ except ImportError:
     raise SystemExit("pandas required: pip install pandas")
 
 _RE_REG = re.compile(r'transcription|repressor|regulator|\bcro\b|\bc1\b|\bci\b|'
-                     r'xre|helix.turn.helix|\bhth\b|antirepress|\bcii\b|arc-like', re.I)
+                     r'xre|helix.turn.helix|\bhth\b|antirepress|\bcii\b|arc-like|'
+                     r'\bcox\b', re.I)
+# P2-type lytic partner. Cox is a dual-function excisionase AND Pc repressor, so it is also
+# matched by _RE_INT; it is a switch partner here and takes the same divergent geometry.
+_RE_COX = re.compile(r'\bcox\b', re.I)
 _RE_INT = re.compile(r'integrase|recombinase|excisionase|transposase', re.I)
 _RE_STR = re.compile(r'terminase|capsid|portal|tail|baseplate|head|tape measure|'
                      r'holin|endolysin|spanin|connector|neck|sheath|tube|'
@@ -44,6 +48,12 @@ _RE_REP = re.compile(r'primase|helicase|replication|polymerase|exonuclease|'
 # regulators that are NOT phage immunity switches (host metabolic regulators)
 _RE_REG_EXCLUDE = re.compile(r'zinc|\bzur\b|\bfur\b|ferric|arac|gntr|tetr|lysr|'
                              r'marr|metal|uptake', re.I)
+
+# Maximum CDS allowed BETWEEN the two regulators of a divergent switch pair.
+# 0 is the real λ/P2 arrangement: the two genes share the intergenic region carrying the
+# operator array. 1 is tolerated (a short ORF is sometimes called inside a real switch) and
+# yields '[tentative]'. Above this the regulators have separate promoters, whatever the gap.
+MAX_CDS_BETWEEN_SWITCH = 1
 
 
 def _module(product: str, function: str) -> str:
@@ -57,6 +67,18 @@ def _module(product: str, function: str) -> str:
     if _RE_REP.search(p) or "nucleotide metabolism" in f:
         return "REP"
     return "OTHER"
+
+
+_RE_UNANNOT = re.compile(r"^\s*$|hypothetical|uncharacteri[sz]ed|unknown function|"
+                         r"^predicted protein$|^putative protein$|^protein of unknown", re.I)
+
+
+def _is_unannotated(product) -> bool:
+    """True when the final product carries no functional claim at all.
+
+    Narrow by design: only no-name placeholders qualify as a switch partner, so a gene with
+    any functional name - even a weak one - can never be paired with a repressor."""
+    return bool(_RE_UNANNOT.match(str(product).strip()))
 
 
 def _is_immunity_regulator(product: str) -> bool:
@@ -112,11 +134,58 @@ def annotate_synteny(df: pd.DataFrame) -> pd.Series:
         # most size-coherent one per prophage (handles prophages with >1 regulator
         # pair). A confident "[likely]" call requires the CI to face the lysogeny
         # side, be >=20% larger than Cro, AND be >100 aa.
+        # rank of every CDS of this prophage in coordinate order, so the number of
+        # genes BETWEEN two regulators can be counted.
+        rank = {i: n for n, i in enumerate(idx)}
+
+        # A switch partner may be UNANNOTATED. A Cro is typically <100 aa and is often still
+        # "hypothetical protein", so requiring two annotated regulators would hide real switches.
+        # The pair is anchored on an annotated regulator, so one side always carries evidence;
+        # the partner is searched within MAX_CDS_BETWEEN_SWITCH. Such a pair is always
+        # '[tentative]' and names the partner, so it cannot look annotation-backed.
+        anchors = [i for i in reg]
+        _anchor_set = set(anchors)
+        pairset = []
+        for a in anchors:
+            ra = rank[a]
+            for rb in range(ra + 1, min(ra + 2 + MAX_CDS_BETWEEN_SWITCH, len(idx))):
+                pairset.append((a, idx[rb]))
+            for rb in range(max(0, ra - 1 - MAX_CDS_BETWEEN_SWITCH), ra):
+                pairset.append((idx[rb], a))
+        seen_pairs = set()
         candidates = []
-        for a, b in zip(reg, reg[1:]):
+        for a, b in pairset:
+            if (a, b) in seen_pairs:
+                continue
+            seen_pairs.add((a, b))
+            # The non-anchor side must be UNANNOTATED. An annotated non-regulator
+            # (a tail protein, say) is not a switch partner.
+            unannot = [x for x in (a, b) if x not in _anchor_set]
+            if any(not _is_unannotated(g.at[x, "final_product"]) for x in unannot):
+                continue
+            partner_unannot = bool(unannot)
             if str(g.at[a, "strand"]) == str(g.at[b, "strand"]):
                 continue
-            if g.at[b, "start"] - g.at[a, "end"] > 1500:   # not a divergent promoter pair
+            # A switch pair must be DIVERGENT, not merely opposite-strand: with
+            # a before b in coordinate order, the left gene transcribes leftward
+            # and the right gene rightward, so the two promoters face each other
+            # across the intergenic region. A convergent pair (a '+', b '-') shares
+            # a terminator, not an operator region, and is not a switch.
+            a_minus = str(g.at[a, "strand"]).strip() in ("-", "-1")
+            b_plus = str(g.at[b, "strand"]).strip() in ("+", "1")
+            if not (a_minus and b_plus):
+                continue
+            # Intergenic length: the number of bases BETWEEN the two CDS, which is what an
+            # operator has to fit into and what the curated tables and the literature quote.
+            gap_bp = int(g.at[b, "start"] - g.at[a, "end"]) - 1
+            if gap_bp > 1500:                              # not a divergent promoter pair
+                continue
+            # Genes between the two regulators. The gap in bp is not enough on its
+            # own: several short ORFs can sit inside 1500 bp, and then the two
+            # regulators do not share an intergenic region and cannot share an
+            # operator array. A real switch has 0 (occasionally 1) CDS between.
+            cds_between = rank[b] - rank[a] - 1
+            if cds_between > MAX_CDS_BETWEEN_SWITCH:
                 continue
             fa, fb = _faces(a), _faces(b)
             la, lb = g.at[a, "aa_length"] or 0, g.at[b, "aa_length"] or 0
@@ -130,16 +199,45 @@ def annotate_synteny(df: pd.DataFrame) -> pd.Series:
             # Confident pair: CI faces lysogeny, CI >=20% larger AND >100aa, and Cro
             # is small (<100aa, the usual Cro size). A larger Cro -> tentative, not a
             # hard exclusion (Cro can occasionally exceed 100).
-            coherent = (fa != fb) and lci >= 1.2 * lcro and lci > 100 and lcro < 100
+            # A '[likely]' call also needs the two regulators to actually share the
+            # intergenic region: 0 CDS between them. 1 intervening CDS still gives a
+            # pair, but only '[tentative]'.
+            coherent = ((fa != fb) and lci >= 1.2 * lcro and lci > 100 and lcro < 100
+                        and cds_between == 0)
+            # One side has no independent evidence, so never '[likely]'.
+            if partner_unannot:
+                coherent = False
+            # When several anchored pairs compete, prefer the one whose unannotated partner
+            # has independent profile evidence (a PHROG hit): geometry alone cannot separate a
+            # real short ORF from a spurious gene call. Inert when the column is absent.
+            part_ev = 1
+            if partner_unannot and "phold_phrog" in g.columns:
+                part_ev = 0
+                for x in (a, b):
+                    if x not in _anchor_set:
+                        _v = str(g.at[x, "phold_phrog"]).strip()
+                        part_ev = int(bool(_v) and not _v.lower().startswith(("no_phrog", "nan")))
             ratio = lci / max(lcro, 1)
-            candidates.append(((1 if coherent else 0, ratio, lci), ci, cro, coherent))
+            candidates.append(((1 if coherent else 0, part_ev, ratio, lci), ci, cro, coherent,
+                               gap_bp, cds_between, partner_unannot))
         if candidates:
             candidates.sort(key=lambda t: t[0], reverse=True)   # best coherence first
-            _, ci, cro, coherent = candidates[0]
+            _, ci, cro, coherent, gap_bp, cds_between, partner_unannot = candidates[0]
             conf = "likely" if coherent else "tentative"
-            hint[ci] = (f"C1/CI immunity repressor [{conf}] — divergent pair, faces "
+            geom = f"gap {gap_bp} bp, {cds_between} CDS between"
+            if partner_unannot:
+                _un = [x for x in (ci, cro) if not _is_immunity_regulator(g.at[x, "final_product"])]
+                _names = ", ".join(str(g.at[x, "locus_tag"]) if "locus_tag" in g.columns
+                                   else str(x) for x in _un)
+                geom += f"; partner {_names} is UNANNOTATED (geometry only, no domain evidence)"
+            p2 = bool(_RE_COX.search(str(g.at[cro, "final_product"])) or
+                      _RE_COX.search(str(g.at[ci, "final_product"])))
+            rep_l, lyt_l = (("C immunity repressor", "Cox excisionase / Pc repressor") if p2
+                            else ("C1/CI immunity repressor", "Cro lytic anti-repressor"))
+            kind = "P2-type" if p2 else "lambda-type"
+            hint[ci] = (f"{rep_l} [{conf}] — {kind} divergent pair ({geom}), faces "
                         f"lysogeny/integrase side, {g.at[ci,'aa_length']} aa")
-            hint[cro] = (f"Cro lytic anti-repressor [{conf}] — divergent pair, faces "
+            hint[cro] = (f"{lyt_l} [{conf}] — {kind} divergent pair ({geom}), faces "
                          f"structural/lytic side, {g.at[cro,'aa_length']} aa")
     return hint
 

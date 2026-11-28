@@ -7,7 +7,7 @@ never written to. Everything about an analysis lives in a **project dir**:
 myjob/
   config/config.yaml      paths, databases, thresholds (science)
   config/workflow.yaml    what to run and where (modes, envs, SLURM, resources)
-  input/                  fasta/, prophage_list.txt, overrides.tsv
+  input/                  fasta/, overrides.tsv (+ optional prophage_list.txt)
   runs/run/               outputs + logs (created by the run)
 ```
 
@@ -69,8 +69,7 @@ installed. When `phold_db/` does not exist, phold uses its own default location.
 | `resources:` | CPUs / memory / time per step | see the file |
 | `preflight` | check tools and databases of the pending steps before submitting | `true` |
 
-Every key also has an environment variable (listed in the file), so an existing
-`env_<project>.sh` keeps working.
+Every key also has an environment variable, listed in the file.
 
 ## Annotation settings (`config/config.yaml`)
 
@@ -81,8 +80,11 @@ steps that read it.
 |---|---|---|
 | `project.host_genus` | blank | host genus for the same-host flag and the host-derived-moron gate (env `PHAGEFACTOR_HOST_GENUS`) |
 | `foldseek.confident_evalue` / `confident_score` / `confident_top3_score` | 1e-3 / 200 / 300 | CONFIDENT tier |
-| `foldseek.good_evalue` / `good_score` / `good_top3_evalue` | 0.01 / 200 / 0.05 | GOOD tier |
-| `foldseek.borderline_evalue` / `borderline_score` / `borderline_scoreonly_evalue` | 0.1 / 90 / 0.5 | BORDERLINE tier (below = WEAK) |
+| `foldseek.good_evalue` / `good_top3_evalue` | 0.01 / 0.05 | GOOD tier |
+| `foldseek.borderline_evalue` / `borderline_score` | 0.1 / 90 | BORDERLINE tier; `borderline_score` applies only with top-3 agreement (below = NO_HIT) |
+| `foldseek.good_score` / `borderline_scoreonly_evalue` | 200 / 0.5 | **unused** — score does not set a tier on its own; both keys are read so an existing config.yaml does not break |
+| `foldseek.evalue_max` / `score_override` | 0.1 / `null` | hit-quality filter in step 02; the score-based rescue is off |
+| `foldseek.coverage.tcov_max` / `len_ratio_min` / `domain_qcov_min` / `phold_tcov_ok` | 0.5 / 1.5 / 0.7 / 0.5 | target-coverage review flag, and the borderline rescue in step 04 |
 | `foldseek.low_info_malus` | 0.60 | ranking malus for domain/family/repeat labels and gene labels |
 | `foldseek.host_boost` | 1.20 | same-host ranking boost (env `PHAGEFACTOR_HOST_BOOST`) |
 | `curate.subdb_close_min_fident` | 0.4 | Phold identity at which a NetFlaX/VFDB/CARD hit is "close" (see `curation_gates.md`) |

@@ -16,7 +16,7 @@ project:
 
 # --- Layout -----------------------------------------------------------------
 paths:
-  # INPUT — the user's data (contains fasta/ + prophage_list.txt). May be an
+  # INPUT — the user's data (fasta/, and optionally prophage_list.txt). May be an
   # ABSOLUTE path, or override with the PHAGEFACTOR_INPUT env var. fasta/ and
   # prophage_list.txt are always resolved *inside* input_dir.
   input_dir:      input

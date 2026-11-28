@@ -77,7 +77,7 @@ def _p(rel: str) -> Path:
 
 _P = _C["paths"]
 
-# --- INPUT: the user's data (fasta/ + prophage_list.txt). --------------------
+# --- INPUT: the user's data (fasta/, optional prophage_list.txt). ------------
 # Priority: $PHAGEFACTOR_INPUT  >  paths.input_dir (absolute ok)  >  <project>/input
 _env_input = os.environ.get("PHAGEFACTOR_INPUT")
 INPUT_DIR = Path(_env_input).resolve() if _env_input else _p(_P.get("input_dir", "input"))
@@ -147,13 +147,20 @@ PROPHAGE_WINDOWS_CSV   = _pin(_PC.get("prophage_windows_csv", "input/fasta/proph
 RICH_GENE_METADATA_CSV = _pin(_PC.get("rich_gene_metadata_csv", "input/gene_metadata_rich.csv"))
 
 # -----------------------------------------------------------------------------
-# PROPHAGE NAMES  (read from input/prophage_list.txt at runtime if present)
+# PROPHAGE NAMES
 # -----------------------------------------------------------------------------
+# input/prophage_list.txt when it exists: it fixes both the set and the order, and is
+# the way to run a SUBSET of input/fasta/. Otherwise the names are the file names in
+# input/fasta/, sorted, so a genome-mode project needs no list file. `.fasta` only:
+# that is the extension the pharokka rule resolves ("{prophage}.fasta"), so globbing
+# wider here would invent names with no file behind them.
 _plist = INPUT_DIR / "prophage_list.txt"
-PROPHAGE_NAMES = (
-    [l.strip() for l in _plist.read_text().splitlines() if l.strip()]
-    if _plist.exists() else []
-)
+if _plist.exists():
+    PROPHAGE_NAMES = [l.strip() for l in _plist.read_text().splitlines() if l.strip()]
+elif FASTA_DIR.is_dir():
+    PROPHAGE_NAMES = sorted(p.stem for p in FASTA_DIR.glob("*.fasta") if p.is_file())
+else:
+    PROPHAGE_NAMES = []
 
 # -----------------------------------------------------------------------------
 # STEP 01 — PHOLD
@@ -177,7 +184,15 @@ FOLDSEEK_CMD     = "foldseek"
 FOLDSEEK_THREADS = _F["threads"]
 FOLDSEEK_API_URL = _F["api_url"]
 FOLDSEEK_EVALUE_MAX     = _F["evalue_max"]
-FOLDSEEK_SCORE_OVERRIDE = _F["score_override"]
+# score_override: a hit whose e-value is above evalue_max is kept anyway when its
+# alignment score reaches this value. OFF by default:
+# a high structural-alignment score alone is not evidence of homology, because
+# promiscuous folds (TLD/MBL, motor proteins, long helical bundles) reach high scores
+# against many unrelated targets. The e-value already carries the length/database
+# correction that the raw score does not. `null`/absent disables the route, which is
+# expressed as +inf so the downstream `score >= OVERRIDE` comparisons can never fire.
+_sov = _F.get("score_override")
+FOLDSEEK_SCORE_OVERRIDE = float("inf") if _sov in (None, "", False) else float(_sov)
 
 # --- Host-aware ranking boost (OPTIONAL, on by default) ----------------------
 # Multiplies composite_score for an informative, non-promiscuous hit whose taxname
@@ -191,6 +206,13 @@ FOLDSEEK_SCORE_OVERRIDE = _F["score_override"]
 HOST_BOOST = float(os.environ.get("PHAGEFACTOR_HOST_BOOST")
                    or _F.get("host_boost", 1.20))
 PROSTT5_MASK_THRESHOLD  = _F["prostt5_mask_threshold"]
+# Target-coverage review flag (step 04); defaults keep old configs working.
+_COV = _F.get("coverage", {}) or {}
+COVERAGE_FLAG_ENABLED  = bool(_COV.get("enabled", True))
+COVERAGE_TCOV_MAX      = float(_COV.get("tcov_max", 0.5))
+COVERAGE_LEN_RATIO_MIN = float(_COV.get("len_ratio_min", 1.5))
+COVERAGE_DOMAIN_QCOV   = float(_COV.get("domain_qcov_min", 0.7))
+COVERAGE_PHOLD_TCOV_OK = float(_COV.get("phold_tcov_ok", 0.5))
 FOLDSEEK_MAX_SEQS       = int(_F.get("max_seqs", 1000))
 # Ranking malus for a LOW-INFORMATION description (lexicon tier 1: domain /
 # family / repeat suffix, gene label).
@@ -231,7 +253,7 @@ FOLDSEEK_DB_ROOT = _DB_ROOT
 _phold_str = os.environ.get("PHOLD_DB") or _C["databases"].get("phold_db") or ""
 PHOLD_DB = _p(os.path.expanduser(_phold_str)) if _phold_str else _DB_ROOT_BASE / "phold_db"
 # NCBI taxdump (nodes.dmp + merged.dmp): taxid -> domain for hits without a
-# FoldSeek taxlineage (web-API mode, older runs). Optional: without it the
+# FoldSeek taxlineage (web-API mode). Optional: without it the
 # organism-name keyword lists are the fallback. See lib/taxonomy.py.
 _taxdump_str = os.environ.get("PHAGEFACTOR_TAXDUMP") or _C["databases"].get("taxdump") or ""
 TAXDUMP_DIR = _p(os.path.expanduser(_taxdump_str)) if _taxdump_str else _DB_ROOT_BASE / "taxdump"

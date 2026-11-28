@@ -94,19 +94,19 @@ UNCHAR_PATTERN = re.compile(
       uncharacteri[sz]ed                       # both spellings
     | hypothetical
     | predicted\ protein
-    | unknown\ function
+    | unk[now0]{2,4}n\ function                # incl. typos: 'unknwon', 'unkown'
     | \bDUF\d+\b
     | domain\ of\ unknown\ function
     | no\ annotation
     | putative\ uncharacterized
-    | protein\ of\ unknown
+    | protein\ of\ unk[now0]{2,4}n
     | ^orf\d+\s*(from\b.*)?$
 
     # Bare fold names: a shape, not a function.
     | ^(?:(?:two|three|four|five|six)[\s-]?)?helix[\s-]?bundle(?:\s+protein)?$
     | ^beta[\s-]?barrel(?:\s+protein)?$
     # 'phage protein' and its Bacteriophage-/Prophage- variants name nothing.
-    | ^(?:putative\ |probable\ |conserved\ |predicted\ |hypothetical\ )*(?:bacterio)?(?:pro)?phage[\s-]?(?:associated|related|derived|encoded|specific)?[\s-]?protein(?:\s*\((?:fragment|unknown\ function)\))?$
+    | ^(?:putative\ |probable\ |conserved\ |predicted\ |hypothetical\ )*(?:bacterio)?(?:pro)?phage[\s-]?(?:associated|related|derived|encoded|specific|like)?[\s-]?protein(?:\s*\((?:fragment|unknown\ function)\))?$
     | ^Prophage\ \S+\ protein\ \d+$          # 'Prophage pi3 protein 52'
     | ^[A-Za-z]{2,4}\d{3,5}\ protein$        # locus tag + protein: 'Lin2420 protein'
     # Accession-shaped names. NARROW: 'SNF2-related', 'VgrG-related' and
@@ -128,7 +128,10 @@ UNCHAR_PATTERN = re.compile(
 # Shared fragments for the wrapper / gene-label patterns below, so the patterns
 # stay nested by construction (PHAGE_WRAPPER_ONLY is a subset of
 # FS_GENERIC_BROAD; GENE_LABEL is a subset of GENERIC_NAMES).
-_WRAP_PREFIX   = r"(?:putative\s+|conserved\s+)?"
+_WRAP_PREFIX   = r"(?:(?:putative|probable|predicted|possible|conserved|hypothetical)\s+)*"
+# "phage-like protein" as a WHOLE name only. Not added to _PHAGE_PROTEIN, which the
+# broad patterns follow with ".*" ("Prophage-like protein YxaB holin" must stay informative).
+_PHAGE_LIKE_ONLY = r"(?:bacterio)?(?:pro)?phage[\s\-]*like\s+protein(?:\s*\(fragment\))?"
 _PHAGE_PROTEIN = r"(?:bacterio)?(?:pro)?phage[\s\-]*(?:associated|related|derived)?\s*protein\b"
 _GP_NAME       = r"gp\d+\w*"
 _GP_HOMOLOG    = r"homolog\s+to\s+.*\bgp\d+.*"
@@ -215,7 +218,7 @@ GENERIC_DESCRIPTORS = frozenset({
 # =============================================================================
 # B description-level eukaryote signal (no taxonomy needed).
 EUKARYOTIC_DESC = re.compile(
-    r'''\bHomo\s+sapiens\b|\bhuman\b.*\bprotein\b|\bMus\s+musculus\b|\bSaccharomyces\s+cerevisiae\b|\bCaenorhabditis\b|\bDrosophila\b|\bkinesin\b|\bmyosin\b|\bdynein\b|\bnephrocystin\b|\bBCL.6\b|\bcorepressor\b|\bubiquitin.protein\s+ligase\b|\bERAD.associated\b|\bSEL1.*UBX\b|\bretinoblastoma\b|\bubiquitin\s+carboxyl.terminal\s+hydrolase\b|\bactin\s+filament\b|\bkelch\b|\bisoform\s+X\d+\b''',
+    r'''\bHomo\s+sapiens\b|\bhuman\b.*\bprotein\b|\bMus\s+musculus\b|\bSaccharomyces\s+cerevisiae\b|\bCaenorhabditis\b|\bDrosophila\b|\bkinesin\b|\bmyosin\b|\bdynein\b|\bnephrocystin\b|\bBCL.6\b|\bcorepressor\b|\bubiquitin.protein\s+ligase\b|\bERAD.associated\b|\bSEL1.*UBX\b|\bretinoblastoma\b|\bubiquitin\s+carboxyl.terminal\s+hydrolase\b|\bactin\s+filament\b|\bkelch\b|\bisoform\s+X\d+\b|\btumou?r\s+protein\b|\bproteasome\b|\binitiation\s+factor\s+5A\b|\beIF\d|\bdolichyl\b|\bpentatricopeptide\b|\bGINS\b|\bspliceosom|\bnucleoporin\b|\bcentromer|\bapoptos|\bcadherin\b|\bintegrin\b|\btubulin\b''',
     re.IGNORECASE,
 )
 
@@ -354,6 +357,30 @@ TA_FAMILY = re.compile(
     r'''\b(?:anti)?toxin\b|\b(?:ygiT|mqsA|mqsR|hicA|hicB|relB|relE|parD|parE|higA|higB|mazE|mazF|vapB|vapC|yefM|yoeB|ccdA|ccdB|hipA|hipB)\b|death.on.curing|addiction.module''',
     re.I)
 
+# DOMAIN-LEVEL NAMES (target-coverage review flag, step 04).
+# A name that describes a domain or an enzyme/fold family stays true when the
+# query matches only part of a longer target, PROVIDED the query itself is mostly
+# explained (query coverage >= foldseek.coverage.domain_qcov_min). A whole-protein
+# name ('integrase', 'tail fiber protein', 'portal') is not. Tested on the
+# PRE-FINAL FoldSeek best-hit description (step 03), before step 04 strips
+# decorations such as '-containing protein' / 'family'.
+#   (a) explicit domain/family markers (incl. the A3 GENERIC_DOMAIN suffixes)
+#   (b) families that are named after their catalytic / DNA-binding domain
+DOMAIN_LEVEL_TERMS = (
+    r"\bdomain\b|-containing\b|\bfamily\b|\bsuperfamily\b|\bmotif\b|\brepeats?\b|\bfold\b|"
+    r"\bhth\b|helix.turn.helix|winged.helix|zinc.(?:finger|ribbon)|\bhnh\b|giy-yig|\bnudix\b|\bgnat\b|"
+    r"\baaa\b|p-loop|methyltransferase|methylase|\bmtase\b|peptidase|metalloprotease|acetyltransferase|"
+    r"glycosyltransferase|nucleotidyltransferase|lipoprotein|\b(?:anti)?toxin\b"
+)
+DOMAIN_LEVEL_NAME = re.compile(DOMAIN_LEVEL_TERMS, re.IGNORECASE)
+
+
+def is_domain_level_name(desc):
+    """True when `desc` names a domain / domain-defined family (see DOMAIN_LEVEL_TERMS)."""
+    d = strip_fragment(str(desc or ""))
+    return bool(d) and (bool(DOMAIN_LEVEL_NAME.search(d)) or bool(GENERIC_DOMAIN.search(d)))
+
+
 # Domains that are part of the protein phold names, not another function:
 # (phold regex, FoldSeek regex, why). Keep phold, no review ([keep-phold: domain-partner]).
 DOMAIN_PARTNERS = [
@@ -375,6 +402,7 @@ PHAGE_CONTEXT = re.compile(
 # C x0.40 malus: a wrapper or placeholder at the start of the name.
 GP_WRAPPER = re.compile(
     r"^" + _WRAP_PREFIX + r"(?:" + _PHAGE_PROTEIN + r"|" + _GP_NAME
+    + r"|" + _PHAGE_LIKE_ONLY + r"$"
     + r"|\S*\s*gp\d+\b|mu-?like\s+prophage|hypothetical\s+protein|uncharacteri[sz]ed)",
     re.IGNORECASE,
 )
@@ -468,6 +496,13 @@ RELEVANT_DOMAINS = [
     ('CBS', 'CBS',
      'ligand-binding regulatory protein (adenosine/energy sensor)',
      'Ereno-Orbea 2013 PNAS PMID 24344311'),
+    # NOT listed: Mut7-C. It is a degenerate PIN-like fold that contributes RNA binding and is
+    # required for the RNase activity of MUT-7, but is not itself catalytic (Busetto 2024 NAR
+    # PMID 39188014), so it does not carry a corroborated activity of its own.
+    ('OTU', 'OTU',
+     'deubiquitinase',
+     'Makarova 2000 TiBS 25:50-52 doi 10.1016/s0968-0004(99)01530-3 (cysteine-protease '
+     'superfamily spanning eukaryotes, viruses and bacteria)'),
 ]
 
 
@@ -483,7 +518,7 @@ FS_GENERIC = re.compile(
 # A8 BROAD generic-FoldSeek gate (superset of PHAGE_WRAPPER_ONLY).
 # Deliberately WIDER than FS_GENERIC: see the module docstring on widths.
 FS_GENERIC_BROAD = re.compile(
-    r"^" + _WRAP_PREFIX + r"(?:" + _PHAGE_PROTEIN + r".*|" + _GP_NAME + r"|" + _GP_HOMOLOG
+    r"^" + _WRAP_PREFIX + r"(?:" + _PHAGE_PROTEIN + r".*|" + _PHAGE_LIKE_ONLY + r"|" + _GP_NAME + r"|" + _GP_HOMOLOG
     + r'''|\S*\s*gp\d+\b.*|mu-?like\s+prophage.*|.*\bhk97\b.*|phage\s+(nucleotide-?binding|minor\s+structural|structural|virion\s+morphogenesis|derived|associated)\s+protein.*|atp-?binding protein|atpase|dna-?damage-?inducible protein.*|(?:pro)?phage\s+\w+\s+protein\s+\d+|.*\b(ig-?like|asch|atp-grasp|duf\d+|zinc[\s\-]?(ribbon|finger))\s+domain.?containing\s+protein.*|pentapeptide\s+repeat.*|tigr\d+\s+family\s+protein.*|chp\d+.*|.*\b[nc]-?terminal\s+domain.?containing\s+protein|.*\b(macro|jmjc|toprim)\s+domain.?containing\s+protein|(uncharacteri[sz]ed|hypothetical)\s+protein.*)$''',
     re.IGNORECASE,
 )
@@ -491,7 +526,7 @@ FS_GENERIC_BROAD = re.compile(
 # C ANCHORED wrapper: the whole name is a wrapper, so 'baseplate phage
 # protein' is NOT one (unlike GP_WRAPPER, which only reads the start).
 PHAGE_WRAPPER_ONLY = re.compile(
-    r"^" + _WRAP_PREFIX + r"(?:" + _PHAGE_PROTEIN + r".*|" + _GP_NAME
+    r"^" + _WRAP_PREFIX + r"(?:" + _PHAGE_PROTEIN + r".*|" + _PHAGE_LIKE_ONLY + r"|" + _GP_NAME
     + r"|phage\s+protein\s+(?:gp)?\d+.*|" + _GP_HOMOLOG + r")$",
     re.IGNORECASE,
 )
@@ -535,14 +570,17 @@ COMPLEMENTARY_CATEGORY_MAP = {
     "transcription regulation":["repressor", "activator", "anti-repressor", "cro",
                                 "dna binding", "dna-binding", "helix-turn-helix", "hth",
                                 "winged helix", "arc", "regulator", "sigma", "abrb", "lexa",
-                                "fur", "ferric", "regulation"],
+                                "fur", "ferric", "regulation",
+                                # HicB-family antitoxins carry a ribbon-helix-helix DNA-binding
+                                # domain and autorepress their own operon, like Arc/MetJ/CopG.
+                                "hicb"],
     # replisome~replication, parA/parB/Soj~chromosome partitioning~ribonuclease, RecT/RecA.
     # Soj is a ParA homolog. RusA: "Endodeoxyribonuclease RusA" vs "RusA-like Holliday
     # junction resolvase" is the same enzyme, one names the activity.
     "DNA, RNA and nucleotide metabolism": ["replication", "polymerase", "ligase", "helicase",
                                 "primase", "nuclease", "exonuclease", "endonuclease",
                                 "recombinase", "recombination", "ribonuclease", "replisome",
-                                "resolvase", "holliday", "rusa",
+                                "resolvase", "holliday", "rusa", "rnase",
                                 "reca", "rect", "sbc", "methyltransferase",
                                 "deoxyribosyltransferase", "partition", "chromosome partitioning",
                                 "parb", "para", "soj", "korb", "atpase", "aaa", "atp-binding",
@@ -553,6 +591,23 @@ COMPLEMENTARY_CATEGORY_MAP = {
                                 "fe-s", "fes", "ferredoxin"],
     "connector":               ["connector", "adaptor", "portal", "neck", "head-tail"],
 }
+
+
+def categories_of(desc) -> set:
+    """PHROG-style categories a description belongs to, from COMPLEMENTARY_CATEGORY_MAP."""
+    d = str(desc or "").lower()
+    return {c for c, kws in COMPLEMENTARY_CATEGORY_MAP.items()
+            if any(k.lower() in d for k in kws)}
+
+
+def shares_category(a, b) -> bool:
+    """True when two descriptions fall in a common functional category.
+
+    Coarser than rules.same_function(), which separates proteins inside one category
+    ('tail fiber' vs 'tail fiber assembly'). Used where the question is whether two
+    independent hits point at the same KIND of protein, not the same protein.
+    """
+    return bool(categories_of(a) & categories_of(b))
 
 # Helper subsets used only by classify(); no caller reads them directly.
 DUF_PATTERN = re.compile(r"\bDUF\d+\b|domain of unknown function", re.IGNORECASE)

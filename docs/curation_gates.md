@@ -21,12 +21,19 @@ majority vote (§3).
 | Tier | Condition (e = evalue, s = score) |
 |---|---|
 | **CONFIDENT** | `e ≤ 1e-3 AND s ≥ 200`, **or** top-3 agreement with (`e ≤ 1e-3` or `s ≥ 300`) |
-| **GOOD** | `e ≤ 0.01` or `s ≥ 200`; or top-3 agreement with `e ≤ 0.05` |
-| **BORDERLINE** | `e ≤ 0.1` or (`s ≥ 90` with `e ≤ 0.5`); or top-3 agreement at `e ≤ 0.1`/`s ≥ 90` |
-| **WEAK** | anything below — excluded from auto-annotation |
-| **NO_HIT** | no hit returned |
+| **GOOD** | `e ≤ 0.01`; or top-3 agreement with `e ≤ 0.05` |
+| **BORDERLINE** | `e ≤ 0.1`; or top-3 agreement at `e ≤ 0.1` / `s ≥ 90` |
+| **NO_HIT** | no hit returned, or a hit that cannot be tiered (no usable e-value) |
 
 All thresholds are set in `config.yaml` (`foldseek.confident_*`, `good_*`, `borderline_*`).
+
+**Score never sets a tier on its own.** A raw FoldSeek bitscore tracks query length and
+database size; the e-value corrects for both, since its Gumbel parameters are predicted per
+query from length and composition. `borderline_score` applies only together with top-3
+agreement; `good_score` and `borderline_scoreonly_evalue` are read but unused.
+
+**Eukaryote-only hits** stay BORDERLINE and are marked `foldseek_euka_kingdom`, which sets
+`fs_inf = False`. A CONFIDENT/GOOD hit demoted to BORDERLINE is unaffected.
 
 **Top-3 agreement**: another top-3 hit names the same function as the best hit or
 its upgraded name (`rules.same_function`); two other hits agreeing only with each
@@ -35,8 +42,10 @@ score high, §4).
 
 ## 2. Quality gate (step 02)
 
-A hit is kept if `evalue < FOLDSEEK_EVALUE_MAX (0.1)` **OR**
-`score ≥ FOLDSEEK_SCORE_OVERRIDE (200)` (rescue). Per-residue ProstT5 3Di tokens
+A hit is kept if `evalue < FOLDSEEK_EVALUE_MAX (0.1)`. The score-alone rescue
+(`foldseek.score_override`) is `null` by default, because a raw alignment score is neither
+length- nor database-corrected, so a promiscuous fold reaches a high score against unrelated
+targets. Set the key to a number to re-enable. Per-residue ProstT5 3Di tokens
 below `PROSTT5_MASK_THRESHOLD (25/100)` are masked to `*` before search.
 
 ## 3. Phage-boost factor (`_phage_boost_factor`)
@@ -54,7 +63,7 @@ Terms are matched as whole words ("holin" does not match "acetylcholine").
 
 **Gates (`gate_phage_boost`).** Each hit is tiered on its own (§1; a function
 repeated by another hit counts as agreement).
-- The boost cannot lift a BORDERLINE/WEAK hit above a GOOD/CONFIDENT one. Gated by
+- The boost cannot lift a BORDERLINE hit above a GOOD/CONFIDENT one. Gated by
   tier, not bitscore: holins and tail tubes are small and score low.
 - A eukaryotic hit (domain: `databases.md`) gets no boost and ranks below the
   gene's best GOOD+ bacterial/archaeal/viral hit. When the best hit is not
@@ -140,7 +149,7 @@ FS keyword via `COMPLEMENTARY_CATEGORY_MAP`, `lib/lexicon.py`) · `phold_only` �
 | strong / partial | auto-merge (prefer Phold unless FS is a strict superset) | no |
 | complementary | auto-merge (FS if it is the direct functional match) | no |
 | phold_only | use Phold | no |
-| foldseek_only | use FoldSeek if GOOD/CONFIDENT (BORDERLINE/WEAK → hypothetical, name as suggestion); eukaryotic description/taxonomy → review | only if flagged |
+| foldseek_only | use FoldSeek if GOOD/CONFIDENT; BORDERLINE → the §11 rescue decides on target coverage, and always sets review; eukaryotic description/taxonomy → review | BORDERLINE always; GOOD/CONFIDENT only if flagged |
 | different | curation gate tree below, else flag | yes if unresolved |
 | both_uninformative | "hypothetical protein" | no |
 
@@ -182,7 +191,7 @@ NetFlaX naming: `NetFlaX-predicted toxin` / `NetFlaX-predicted antitoxin` when t
 | Gate | What it does |
 |---|---|
 | title-fallback | the description is a structure title (`… variant Delta+PHS L36R at cryogenic temperature`, `cA4-bound Cami1 in complex with 70S ribosome`) → the protein name inside the title (`Cami1`), else the first top-3 name that names a function, else no final annotation. Length alone (≥ 8 words) never demotes. |
-| weak-evidence | a FoldSeek-only name from a BORDERLINE/WEAK hit is never final: `hypothetical protein`, the name in `curation_suggestion`. |
+| weak-evidence | a FoldSeek-only name from a BORDERLINE hit is not final **unless the §11 rescue keeps it**; otherwise `hypothetical protein`, the name in `curation_suggestion`. Reached only when the name is not `TIER_PROPER`. |
 | low-information | a FoldSeek-only name that is lexicon tier 1 (domain/family/repeat/motif suffix, gene label, e.g. `SHOCT domain-containing protein`, `XkdX family protein`, `YodL-like`) or a broad wrapper — with no characterised domain (`RELEVANT_DOMAINS`) and no function category inferable from it (`rules.CATEGORY_RULES`, so terminase / nuclease / DNA-binding labels keep their name) — is not used as the final annotation, at any confidence. Result: `hypothetical protein`, `both_uninformative`; the hit stays in `foldseek_description` / `foldseek_confidence` / `foldseek_top3` (and `fs_description` / `fs_top3` in the final table), the name in `curation_suggestion`. Generic-but-real descriptors (`Lipoprotein`, `DNA-binding protein`, `Secreted protein`) are not low-information and stay. |
 
 **`keep-phold`** — phold's call wins outright, no merge, no review (priority order below):
@@ -191,7 +200,7 @@ NetFlaX naming: `NetFlaX-predicted toxin` / `NetFlaX-predicted antitoxin` when t
 |---|---|
 | defense-priority | a confident (high/medium) Phold defense-system call is kept over a divergent FoldSeek fold; defense modules routinely reuse mobile-element folds, so disagreement here is expected and not a red flag. |
 | atpase-family | Phold helicase/ABC-transporter/transporter + FoldSeek AAA(+)-ATPase/SMC are the same nucleotide-binding superfamily, not a disagreement. |
-| weak-fs-guard | a BORDERLINE/WEAK or generic FoldSeek hit must not override or flag an informative Phold call; only CONFIDENT/GOOD FS competes. |
+| weak-fs-guard | a BORDERLINE or generic FoldSeek hit must not override or flag an informative Phold call; only CONFIDENT/GOOD FS competes. |
 | domain-partner | FoldSeek names a domain of the protein Phold calls (`lexicon.DOMAIN_PARTNERS`: `AP2 domain` on an `HNH endonuclease`, the AP2-HNH homing endonuclease architecture) → keep Phold, no review. |
 | transaldolase-keep | Phold "transaldolase" vs FS panB/hydroxymethyltransferase fold-alike → keep transaldolase. |
 | suppress-fs-wrapper | suppress FS hits that are *only* a bare "(pro)phage protein" wrapper — an informative qualifier in front ("baseplate phage protein") is NOT suppressed. |
@@ -341,3 +350,73 @@ record (exact; works in genome and protein mode).
 - **`synteny_hint` column** also tags integration boundaries, lysis cassettes and the
   late/structural operon. It is indicative (replaces nothing else) and is written into
   the final GBK as CDS `/note` qualifiers.
+
+---
+
+## 11. Target coverage (step 04)
+
+A name is only transferable if the alignment covers the **target**, not just the query: a
+match to a fragment of a much longer protein describes a domain of it, not the protein. Both
+gates below read the same measurement, so they need the FoldSeek target length (`tlen`,
+step 02) and are inert without it.
+
+Config: `foldseek.coverage.{enabled, tcov_max, len_ratio_min, domain_qcov_min, phold_tcov_ok}`.
+
+### 11a. Review flag (`_partial_target`)
+
+A FoldSeek name is flagged and **not merged** with phold's when the match covers less than
+`tcov_max` (0.5) of a target more than `len_ratio_min` (1.5×) longer than the query. Two
+exemptions:
+
+- a **domain-level name** (`lexicon.DOMAIN_LEVEL_TERMS`, tested on the pre-final description)
+  with query coverage ≥ `domain_qcov_min` (0.7) — the query *is* the domain;
+- **phold agrees** and phold's own target coverage is ≥ `phold_tcov_ok` (0.5).
+
+Otherwise: `needs_review = True`, `curation_action = partial_target_review`, and the coverage
+figures appended to `curation_explanation` with `[review: partial-target]`. A merged name
+drops its FoldSeek half and keeps phold's.
+
+### 11b. BORDERLINE rescue
+
+A BORDERLINE FoldSeek-only hit is weak evidence, but weak is not the same as wrong, so
+each one is decided explicitly rather than demoted as a class. Every outcome carries its
+reason in `curation_explanation` and goes to review.
+
+Applies when the hit is BORDERLINE, FoldSeek-only, and the name is `TIER_PROPER`. The
+discriminator is **target coverage rather than the e-value**, together with top-3
+concordance, measured by the same `_partial_target()` as 11a.
+
+| condition | result | flag |
+|---|---|---|
+| eukaryote-only best hit (`foldseek_euka_kingdom`) | `hypothetical protein` | `[review: euka-only-unsupported]` |
+| no `foldseek_tlen` for this run | `hypothetical protein` | `[review: borderline-no-coverage]` |
+| fewer than 2 top-3 hits share the best hit's category | `hypothetical protein` | `[review: borderline-unsupported]` |
+| coverage clean | **the FoldSeek name is kept** | `[review: borderline-rescue]` |
+| partial target | `hypothetical protein`, with the coverage figures | `[review: borderline-unsupported]` |
+
+The "no `tlen`" row is tested on its own because `_partial_target()` returns the empty string
+both when coverage is fine and when the target length is unknown.
+
+A rescued gene never also trips the target-coverage review flag: the rescue fires only when
+`_partial_target()` returns nothing.
+
+## 12. Unannotated switch partner (`synteny_hint`)
+
+Both λ-type and P2-type switches are divergent pairs — CI/Cro in λ, C/Cox in P2 — so both run
+through the same geometry test, and the hint names which type it called. Cox is a dual-function
+excisionase and Pc repressor, so it counts as a switch partner even though it also matches the
+integrase pattern.
+
+A switch partner does **not** have to be an annotated regulator. A Cro is typically < 100 aa
+and so is often still `hypothetical protein`, so requiring both members to match `_RE_REG`
+would hide real switches.
+
+- the pair is **anchored on an annotated regulator**, so one side always carries evidence;
+- the partner may be unannotated, but *only* if it carries no functional claim at all
+  (`_is_unannotated`: blank, hypothetical, uncharacterised, unknown function, predicted/putative
+  protein). An annotated non-regulator is never a partner;
+- the search window is `MAX_CDS_BETWEEN_SWITCH`;
+- a pair resting on an unannotated partner is **always `[tentative]`**, never `[likely]`, and
+  the hint names that partner;
+- tie-breaker when several anchored pairs compete: prefer the one whose partner has a PHROG
+  hit. Inert when the column is absent.

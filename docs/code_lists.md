@@ -12,9 +12,8 @@ Two files:
 - **`scripts/lib/rules.py`** — the ordered rules that consume it (name upgrades,
   description → PHROG category, `short_name` generation).
 
-`config.py` holds paths and thresholds; it re-exports three lexicon names
-(`UNINFORMATIVE_STRINGS`, `GENERIC_WORDS`, `COMPLEMENTARY_CATEGORY_MAP`) so
-`from config import ...` call sites keep working.
+`config.py` holds paths and thresholds, and re-exports `UNINFORMATIVE_STRINGS`,
+`GENERIC_WORDS` and `COMPLEMENTARY_CATEGORY_MAP`.
 
 Search the symbol name rather than trusting a line number.
 
@@ -30,7 +29,8 @@ Search the symbol name rather than trusting a line number.
 | **F · PDB titles** | "Crystal structure of X" → X; drop ORF/DARPin/SeMet titles | `PDB_CRYSTAL_PREFIX` · `PDB_TRAILING_QUAL` · `PDB_UNINFORMATIVE` · `PDB_TITLE` · `extract_pdb_description()` |
 | **G · characterized domains** | the positive counterpart of E — domain-level folds that *do* carry a corroborated activity (SPOR, PIN, LysM, HNH, GIY-YIG…), each with activity + PMID | `RELEVANT_DOMAINS` · `relevant_domain()` |
 | **H · curation gates** | the two deliberately different widths used in step 04 | `FS_GENERIC` (narrow) · `FS_GENERIC_BROAD` (wide, a superset of `PHAGE_WRAPPER_ONLY`) · `GENE_LABEL` (subset of `GENERIC_NAMES`; drives an upgrade, not a malus). The wrapper patterns are built from shared fragments, so they stay nested. |
-| **I · functional equivalence** | category ↔ keyword map: the `complementary` agreement label, and (symmetrically) the synonym groups used by `_shares_function` | `COMPLEMENTARY_CATEGORY_MAP` |
+| **I · functional equivalence** | one category ↔ keyword map, two uses: the `complementary` agreement label and the synonym groups of `_shares_function`; and, coarser, whether two independent hits point at the same KIND of protein (`rules.same_function()` separates proteins inside one category) | `COMPLEMENTARY_CATEGORY_MAP` · `categories_of()` · `shares_category()` |
+| **J · domain-level names** | a name that already claims only a domain, not a whole protein; exempts the target-coverage review flag when query coverage is high | `DOMAIN_LEVEL_TERMS` · `DOMAIN_LEVEL_NAME` · `is_domain_level_name()` |
 
 Public API: `classify(desc) -> (tier, tags)` and `is_informative_desc(desc)`.
 `tier` (0 uninformative / 1 low / 2 proper) matches the three levels of
@@ -45,19 +45,19 @@ drives a different consequence (drop vs low-information malus ×0.60 vs upgrade 
 The other half. A lexicon entry is a set member — order is irrelevant, and adding
 one widens a test by exactly that one string. A rule is (pattern → action) and
 **first match wins**, so a rule added at the top can shadow every rule below it.
-Mixing the two in one file makes that difference invisible, so they are separate.
 
 | Symbol | Used by | What it does |
 |---|---|---|
 | `UPGRADE_RULES` | step 04 | (desc pattern, top-3 pattern, replacement) — swap a generic winning name for a specific one already present in the top-3 hits. Supports `\1` backreferences. |
 | `CATEGORY_RULES` · `category_from_text()` · `phrog_category()` · `PHROG_CANON` | steps 04, 05, 07 | description → PHROG category, one ordered map (specific phrases first, generic enzyme classes last). Step 04 uses it when PHold leaves the category unknown, step 05 for pharokka passthrough rows. |
+| `FINAL_CATEGORY_RULES` · `category_for_final()` | step 04 | ordered, first-match-wins refinement of the PHROG category, applied to the FINAL name only. Used when PHold gives no category or the catch-all `other`; the curation gates are untouched by it. |
 | `make_short_name()` (`_HEAD_NOUNS` · `_DEFENSE_SHORT` · `_DECORATION` · `_LEADING` · `_GENE_SYMBOL`) | steps 05, 07 | `final_product` → a concise `short_name`. A pure post-pass: it cannot change *which* annotation was chosen. Manual exceptions go in `input/overrides.tsv`. |
 
 ## Elsewhere on purpose
 
 | Symbol | File | Why it stays |
 |---|---|---|
-| `_RE_REG` · `_RE_INT` · `_RE_STR` · `_RE_REP` · `_RE_REG_EXCLUDE` | `scripts/lib/synteny_hint.py` | neighbourhood classes for the optional C1/Cro synteny hint; used nowhere else. |
+| `_RE_REG` · `_RE_INT` · `_RE_STR` · `_RE_REP` · `_RE_REG_EXCLUDE` · `_RE_UNANNOT` · `_is_unannotated()` · `MAX_CDS_BETWEEN_SWITCH` | `scripts/lib/synteny_hint.py` | neighbourhood classes, the unannotated-partner test and the intervening-CDS limit for the optional C1/Cro synteny hint; used nowhere else. |
 | `_SUBDB_SOURCES` · `_SUBDB_FILE_RE` | `01p_merge_phold_proteins.py` · `03_compare_annotations.py` | phold sub-DB filenames, i.e. an interface to another tool. |
 
 ## Notes

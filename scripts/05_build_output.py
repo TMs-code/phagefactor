@@ -37,7 +37,7 @@ try:
     from config import RICH_GENE_METADATA_CSV
 except ImportError:
     RICH_GENE_METADATA_CSV = None
-from utils import log, section, clean_str, is_informative, build_note
+from utils import log, section, clean_str, plain_str, is_informative, build_note
 try:
     from rules import make_short_name
 except Exception:
@@ -154,12 +154,15 @@ def _load_curated_annotations(curation_dir: Path) -> pd.DataFrame:
         log(f"  {review_path.name}: {len(review)} rows ({n_filled} final_annotation filled)")
 
         # Attribution rule: for review rows, preserve the underlying evidence
+        # "no_informative_hit" passes through: the auto branch above keeps it too, so a
+        # reviewed gene with no usable evidence is attributed the same way as an auto one.
         # source from best_source (set by 04_curate_annotations.py: phold /
         # foldseek / both agree / merged / none). Only fall back to
         # "manual_review" when the reviewer typed a different name than the
         # rule engine's suggestion, or "curation_suggestion" if best_source is
         # missing/uninformative.
-        VALID_SOURCES = {"phold", "foldseek", "both agree", "merged", "no_hit", "none"}
+        VALID_SOURCES = {"phold", "foldseek", "both agree", "merged", "no_hit", "none",
+                         "no_informative_hit"}
 
         def _review_source(row):
             fa = str(row.get("final_annotation", "")).strip()
@@ -171,7 +174,7 @@ def _load_curated_annotations(curation_dir: Path) -> pd.DataFrame:
             # Accepted suggestion: attribute to the underlying evidence source
             if bs in VALID_SOURCES and bs not in ("no_hit", "none", "flagged"):
                 return bs
-            # No usable evidence in best_source -> fallback (rare with new Case 5)
+            # No usable evidence in best_source -> fallback
             return "curation_suggestion"
 
         review["annotation_source"] = review.apply(_review_source, axis=1)
@@ -246,6 +249,8 @@ def _load_foldseek_qcov(foldseek_dir: Path) -> dict:
             out[gene] = {
                 "foldseek_qcov_frac":     _safe_float(row.get("foldseek_qcov_frac")),
                 "foldseek_partial_match": _bool_flag(row.get("foldseek_partial_match", False)),
+                "foldseek_tlen":          _safe_float(row.get("foldseek_tlen")),
+                "foldseek_tcov_frac":     _safe_float(row.get("foldseek_tcov_frac")),
             }
     return out
 
@@ -633,8 +638,8 @@ def main():
 
             # FoldSeek evidence columns (also exposed for traceability)
             fs_desc      = _strip_fragment(clean_str(_get("foldseek_description")))
-            fs_acc       = clean_str(_get("foldseek_accession"))
-            fs_db        = clean_str(_get("foldseek_db"))         # source DB: afdb-swissprot / pdb100 / afdb50
+            fs_acc       = plain_str(_get("foldseek_accession"))
+            fs_db        = plain_str(_get("foldseek_db"))         # source DB: afdb-swissprot / pdb100 / afdb50
             fs_taxname   = clean_str(_get("foldseek_taxname"))
             fs_kingdom   = clean_str(_get("best_hit_kingdom"))   # filled by 03 (eukaryotic filter)
             fs_conf      = clean_str(_get("foldseek_confidence"))
@@ -655,6 +660,8 @@ def main():
             qd = qcov_lookup.get(lt, {})
             fs_qcov_frac     = qd.get("foldseek_qcov_frac")
             fs_partial_match = qd.get("foldseek_partial_match", False)
+            fs_tlen          = qd.get("foldseek_tlen")
+            fs_tcov_frac     = qd.get("foldseek_tcov_frac")
 
             note_text = build_note(
                 source=annotation_source,
@@ -677,6 +684,7 @@ def main():
             fs_conf = fs_eval = fs_score = fs_pid = fs_top3 = fs_same_host = None
             fs_top3_king = None
             fs_qcov_frac = fs_partial_match = None
+            fs_tlen = fs_tcov_frac = None
             sn_override = ""
             note_text = ""
 
@@ -720,6 +728,8 @@ def main():
             "fs_evalue":          fs_eval,
             "fs_pident":          fs_pid,
             "fs_qcov_frac":       fs_qcov_frac,
+            "fs_tlen":            fs_tlen,
+            "fs_tcov_frac":       fs_tcov_frac,
             "fs_same_host":       fs_same_host,
             "fs_top3":            fs_top3,
             "fs_top3_kingdoms":   fs_top3_king if is_hypo else "NA",

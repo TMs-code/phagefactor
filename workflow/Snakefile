@@ -403,7 +403,10 @@ def threads_of(step):
 # -----------------------------------------------------------------------------
 PROPHAGES = list(PF.PROPHAGE_NAMES)
 if INPUT_MODE == "genome" and not PROPHAGES:
-    raise WorkflowError(f"genome mode: {INPUT_DIR / 'prophage_list.txt'} is missing or empty")
+    raise WorkflowError(
+        f"genome mode: no prophages. Put one nucleotide FASTA per prophage in "
+        f"{Path(INPUT_DIR) / 'fasta'} as <NAME>.fasta (the names are then the file "
+        f"names), or list the names in {Path(INPUT_DIR) / 'prophage_list.txt'}")
 
 if INPUT_MODE == "pangenome":
     _nt = setting("pangenome_nt_fasta", "PANGENOME_NT_FASTA", "")

@@ -94,6 +94,28 @@ def clean_str(v) -> str:
     return "NA" if _blocked(s) else s
 
 
+def plain_str(v) -> str:
+    """
+    Normalise an IDENTIFIER (database name, accession) to a plain string:
+    'NA' only for None / NaN / empty. Unlike clean_str() it never applies the
+    uninformative-product rules, which would blank IDs that look like locus
+    tags (e.g. the database name 'pdb100' matches the locus-tag pattern of
+    UNCHAR_PATTERN, so clean_str('pdb100') == 'NA').
+    """
+    if v is None:
+        return "NA"
+    if not isinstance(v, str):
+        try:
+            import math
+            if math.isnan(float(v)):
+                return "NA"
+        except (ValueError, TypeError):
+            pass
+        v = str(v)
+    s = v.strip()
+    return s if s else "NA"
+
+
 # -----------------------------------------------------------------------------
 # FUZZY MATCHING
 # -----------------------------------------------------------------------------
@@ -352,6 +374,22 @@ M8_COLS = [
 N_M8_COLS = len(M8_COLS)
 
 
+def target_cov_frac(tstart, tend, tlen):
+    """Fraction of the target covered by the alignment, (tend - tstart + 1) / tlen.
+
+    NaN when tlen is unknown (m8 files written before tlen was requested) or 0.
+    Works on scalars or pandas Series.
+    """
+    tstart = pd.to_numeric(tstart, errors="coerce")
+    tend = pd.to_numeric(tend, errors="coerce")
+    tlen = pd.to_numeric(tlen, errors="coerce")
+    if isinstance(tlen, pd.Series):
+        tlen = tlen.where(tlen > 0)
+    elif not (tlen and tlen > 0):
+        return float("nan")
+    return ((tend - tstart + 1) / tlen).round(3)
+
+
 def parse_m8_file(tsv_path: Path, gene_id: str) -> pd.DataFrame:
     """
     Parse a single Foldseek .tsv hits file for one gene.
@@ -377,6 +415,9 @@ def parse_m8_file(tsv_path: Path, gene_id: str) -> pd.DataFrame:
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df["score"]  = df["score_raw"]
     df["evalue"] = df["evalue_raw"]
+    # Web m8 carries the full target sequence: its length is the target length.
+    df["tlen"] = df["tseq"].fillna("").str.len().where(lambda n: n > 0)
+    df["tcov_frac"] = target_cov_frac(df["tstart"], df["tend"], df["tlen"])
     return df
 
 

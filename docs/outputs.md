@@ -42,15 +42,15 @@ orange). Key columns:
 **Phold**: `phold_product`, `phold_function_cat`, `phold_confidence`, `phold_phrog`,
 `accession_phrog`, `phold_evalue`
 **Curation**: `agreement` (from step 03, carried verbatim), `curation_action` (which
-rule resolved the gene), `curation_suggestion` / `curation_explanation` (the rule
-engine's proposed call and its stated reasoning — always deterministic, rule-based;
-no LLM/AI is involved in generating these)
-**Custom FoldSeek**: `foldseek_description`, `foldseek_accession`, `foldseek_db`,
-`foldseek_taxname`, `foldseek_confidence`, `foldseek_score`, `foldseek_evalue`,
-`foldseek_pident`, `foldseek_qcov_frac`, `foldseek_partial_match`,
-`foldseek_same_host`, `foldseek_top3` (a.k.a. `fs_top3`),
-`fs_top3_kingdoms` — the kingdom (Bacteria/Archaea/Viruses/Eukaryota/Unknown) of
-each of the FoldSeek top-3 hits, positionally parallel to `fs_top3`
+rule resolved the gene), `curation_explanation` (its stated reasoning — always
+deterministic and rule-based; no LLM/AI is involved in generating these)
+**Custom FoldSeek** (`fs_*` in the final table; the `foldseek_*` spellings are the
+intermediate names used in `03_comparison/` and `curated_annotations.csv`):
+`fs_description`, `fs_accession`, `fs_db`, `fs_taxname`, `fs_confidence`, `fs_score`,
+`fs_evalue`, `fs_pident`, `fs_qcov_frac`, `fs_tlen`, `fs_tcov_frac` (target length and
+the fraction of it the match covers — how transferable the name is), `fs_same_host`,
+`fs_top3`, `fs_top3_kingdoms` — the kingdom (Bacteria/Archaea/Viruses/Eukaryota/Unknown)
+of each of the FoldSeek top-3 hits, positionally parallel to `fs_top3`
 **Provenance**: `note` (`pipeline=phagefactor; source=…; …; original_pharokka=hypothetical protein`)
 
 ### Evidence categories (`annotation_source`)
@@ -88,8 +88,8 @@ clean `pang_NNNNN` ids) back to the biological group names + sequences.
 ## Phynteny step (`05_phynteny/`)
 - `05_phynteny/phynteny_predictions.csv` — synteny category + probability (≥0.8).
 - `05_phynteny/final_annotations_integrated.csv` — phynteny category merged into
-  `final_function` (phynteny priority on confident gaps) + `synteny_hint` (C1/Cro,
-  lysis cassette, integration module).
+  `final_function` (phynteny priority on confident gaps) + `synteny_hint` (C1/Cro
+  switch, lysis cassette, integration module, late/structural operon).
 - `05_phynteny/final_with_synteny.gb` — GBK with synteny/phynteny notes.
 - `05_phynteny/run/` — `phynteny_run.log` (phynteny_transformer's verbose log) and
   `phynteny_input.fasta` (the FASTA it wrote).
@@ -98,6 +98,17 @@ clean `pang_NNNNN` ids) back to the biological group names + sequences.
 Genes flagged for review, with the proposed name (`final_annotation`) and the reason
 (`curation_explanation`). To change a call, add a row to `input/overrides.tsv` and
 re-run (only curation re-runs; the review flag is cleared).
+
+The explanation ends with a bracketed tag naming the reason:
+
+| tag | meaning |
+|---|---|
+| `[review: partial-target]` | the FoldSeek name comes from a target much longer than the query, so it describes a fragment |
+| `[review: borderline-rescue]` | a borderline FoldSeek-only name kept because the match covers its target and the top-3 agree |
+| `[review: borderline-unsupported]` | borderline and withheld: partial target, or no two top-3 hits in the same category |
+| `[review: euka-only-unsupported]` | eukaryote-specific evidence with no prokaryotic or viral support |
+| `[review: borderline-no-coverage]` | borderline, but the run has no target length so transferability cannot be assessed |
+| `[review: head-tail-conflict]` | two confident calls place the protein on the head and the tail |
 
 ## Interactive report (`04_output/report.html`)
 

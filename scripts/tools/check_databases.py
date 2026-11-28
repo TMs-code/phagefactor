@@ -23,7 +23,7 @@ def human(n):
 
 
 def dir_size(p: Path, cap_files=4000):
-    """Approximate: stop after cap_files entries so a 60 GB DB does not take
+    """Approximate: stop after cap_files entries so a large DB does not take
     a minute just to be measured."""
     tot = n = 0
     try:
@@ -53,17 +53,17 @@ def main():
     print()
 
     checks = [
-        ("pharokka_db", pharokka, pharokka / "phrog_annot_v4.tsv", "~1-5 GB",
+        ("pharokka_db", pharokka, pharokka / "phrog_annot_v4.tsv", "~2 GB",
          "genome mode (gene calling + PHROG/CARD/VFDB)", "--pharokka"),
-        ("pdb100", fs_root / "pdb100_db", fs_root / "pdb100_db" / "pdb100", "~4 GB",
+        ("pdb100", fs_root / "pdb100_db", fs_root / "pdb100_db" / "pdb100", "~6 GB",
          "experimental structures", "--pdb100"),
         ("afdb-swissprot", fs_root / "afdb_swissprot_db",
-         fs_root / "afdb_swissprot_db" / "afdb_swissprot", "~1.5 GB",
+         fs_root / "afdb_swissprot_db" / "afdb_swissprot", "~2 GB",
          "curated SwissProt AFDB", "--swissprot"),
-        ("afdb50", fs_root / "afdb50_db", fs_root / "afdb50_db" / "afdb50", "~40-60 GB",
-         "THE important one: ~91% of FoldSeek-derived calls", "--afdb50"),
-        ("taxdump", Path(C.TAXDUMP_DIR), Path(C.TAXDUMP_DIR) / "nodes.dmp", "~250 MB",
-         "hit domain without a FoldSeek lineage (webapi mode, older runs)", "--taxdump"),
+        ("afdb50", fs_root / "afdb50_db", fs_root / "afdb50_db" / "afdb50", "~550 GB",
+         "THE important one: most FoldSeek-derived calls come from it", "--afdb50"),
+        ("taxdump", Path(C.TAXDUMP_DIR), Path(C.TAXDUMP_DIR) / "nodes.dmp", "~220 MB",
+         "hit domain without a FoldSeek lineage (webapi mode)", "--taxdump"),
     ]
 
     print(f"  {'database':<16}{'status':<12}{'size':>10}   unlocks")
@@ -91,13 +91,12 @@ def main():
 
     small = [f for n, f, _ in missing if n in ("pdb100", "afdb-swissprot", "pharokka_db")]
     if small:
-        print("\n  Laptop-friendly set (~5.5 GB for the two FoldSeek DBs) — enough for a")
-        print("  full reproducible run, though pdb100+swissprot supplied only ~9% of")
-        print("  hits in our 17-phage benchmark:")
+        print("\n  Laptop-friendly set (~8 GB for the two FoldSeek DBs) — enough for a")
+        print("  full reproducible run, though they supply far fewer hits than afdb50:")
         print(f"    phagefactor databases {' '.join(small)}")
     if any(n == "afdb50" for n, _, _ in missing):
-        print("\n  afdb50 is where the annotations actually come from, but it is 40-60 GB")
-        print("  and its index wants a fat-memory node. Cluster only:")
+        print("\n  afdb50 is where the annotations actually come from, but with its index")
+        print("  it is ~550 GB indexed and wants a fat-memory node. Cluster only:")
         print("    phagefactor databases --afdb50")
         print('    sbatch --mem=200G --time=04:00:00 --wrap "phagefactor databases --index"')
     print("\n  Restrict a run to the DBs you have:")

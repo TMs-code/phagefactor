@@ -60,7 +60,7 @@ from config import (
     HOST_GENUS,
 )
 from utils import (
-    log, section, clean_str, is_informative, fuzzy_score,
+    log, section, clean_str, plain_str, is_informative, fuzzy_score,
     load_phold_tsv,
 )
 from lexicon import is_informative_desc
@@ -283,7 +283,8 @@ def _apply_eukaryotic_demote(fs_confidence: str, best_kingdom: str,
     (Description-euka handling lives in 04_curate's euka-substitute gate,
     which prefers a bacterial top-3 hit rather than demoting.)
 
-    Demote one step: CONFIDENT/GOOD -> BORDERLINE, BORDERLINE -> WEAK.
+    Demote one step: CONFIDENT/GOOD -> BORDERLINE. A BORDERLINE hit is kept at
+    BORDERLINE; the caller marks it uninformative instead.
     Returns (new_confidence, was_demoted: bool, reason: str).
     """
     if best_kingdom != "Eukaryote":
@@ -291,11 +292,12 @@ def _apply_eukaryotic_demote(fs_confidence: str, best_kingdom: str,
     if any(k in ("Bacteria", "Archaea", "Virus") and same_function(d, best_desc)
            for k, d in top_hits):
         return fs_confidence, False, ""
+    # A eukaryote-only BORDERLINE hit stays BORDERLINE; the caller sets fs_inf=False
+    # from `fs_euka_kingdom`.
     DEMOTE = {
         "CONFIDENT":  "BORDERLINE",
         "GOOD":       "BORDERLINE",
-        "BORDERLINE": "WEAK",
-        "WEAK":       "WEAK",
+        "BORDERLINE": "BORDERLINE",
         "NO_HIT":     "NO_HIT",
     }
     new_conf = DEMOTE.get(fs_confidence.upper() if isinstance(fs_confidence, str) else "NO_HIT",
@@ -484,12 +486,15 @@ def main():
             p_phrog    = clean_str(_get("phrog", "No_PHROG"))
             p_fident   = _safe_float(_get("fident"))
             p_qcov     = _safe_float(_get("qCov"))
+            p_tcov     = _safe_float(_get("tCov"))
+            p_tlen     = _safe_float(_get("tLen"))
             p_method   = clean_str(_get("annotation_method", "none"))
             p_prostt5  = _safe_float(_get("prostt5_confidence"))
             p_tophit   = clean_str(_get("tophit_protein", "NA"))
         else:
             p_product = p_function = p_conf = p_phrog = p_method = p_tophit = "NA"
             p_evalue = p_bitscore = p_fident = p_qcov = p_prostt5 = None
+            p_tcov = p_tlen = None
 
         # Sub-DB tophit evidence (ACR/VFDB/CARD/NetFlaX/DefenseFinder), independent
         # of whether it won phold's global top1 race -- see _load_subdb_hits().
@@ -549,13 +554,16 @@ def main():
                 return _scalar(v, fallback)
 
             fs_desc     = clean_str(_fget("description", "NA"))
-            fs_accession= clean_str(_fget("accession", "NA"))
+            fs_accession= plain_str(_fget("accession", "NA"))
             fs_evalue   = _safe_float(_fget("evalue"))
             fs_score    = _safe_float(_fget("score"))
             fs_pident   = _safe_float(_fget("pident"))
             fs_qcov     = _safe_float(_fget("qcov_aa"))
+            fs_qcov_frac = _safe_float(_fget("foldseek_qcov_frac"))
+            fs_tlen     = _safe_float(_fget("foldseek_tlen"))
+            fs_tcov     = _safe_float(_fget("foldseek_tcov_frac"))
             fs_taxname  = clean_str(_fget("taxname", "NA"))
-            fs_db       = clean_str(_fget("foldseek_subdb", "NA"))  # source DB of best hit
+            fs_db       = plain_str(_fget("foldseek_subdb", "NA"))  # source DB of best hit
             fs_inf_flag   = _fget("informative_hit_found", False)
             # Use explicit NaN-safe bool conversion (bool(NaN) == True in Python!)
             _sh = _fget("same_host", None)
@@ -583,6 +591,7 @@ def main():
         else:
             fs_desc = fs_accession = fs_taxname = fs_db = "NA"
             fs_evalue = fs_score = fs_pident = fs_qcov = None
+            fs_qcov_frac = fs_tlen = fs_tcov = None
             fs_inf = False
             fs_same_host   = False
             fs_defense     = False
@@ -619,10 +628,12 @@ def main():
             # human "Survival of motor neuron-related-splicing factor 30" hit
             # demoted GOOD -> BORDERLINE here).
             fs_euka_kingdom = demoted
+            _prev_conf = fs_confidence
             if demoted:
                 fs_confidence = new_conf
-                # Re-apply WEAK/NO_HIT exclusion after demotion
-                if fs_confidence in ("WEAK", "NO_HIT"):
+                # Eukaryote-only evidence is not informative. Applies only to a hit that was
+                # already BORDERLINE; a CONFIDENT/GOOD hit demoted here keeps fs_inf.
+                if fs_confidence == "NO_HIT" or _prev_conf == "BORDERLINE":
                     fs_inf = False
         else:
             demoted = False
@@ -662,6 +673,8 @@ def main():
             "phold_bitscore":       p_bitscore,
             "phold_fident":         p_fident,
             "phold_qcov":           p_qcov,
+            "phold_tlen":           p_tlen,
+            "phold_tcov":           p_tcov,
             "phold_phrog":          p_phrog,
             "phold_method":         p_method,
             "phold_prostt5":        p_prostt5,
@@ -682,6 +695,9 @@ def main():
             "foldseek_score":          fs_score,
             "foldseek_pident":         fs_pident,
             "foldseek_qcov":           fs_qcov,
+            "foldseek_qcov_frac":      fs_qcov_frac,
+            "foldseek_tlen":           fs_tlen,
+            "foldseek_tcov":           fs_tcov,
             "foldseek_taxname":        fs_taxname,
             "foldseek_top3":           top3_str,
             "foldseek_inf":            fs_inf,

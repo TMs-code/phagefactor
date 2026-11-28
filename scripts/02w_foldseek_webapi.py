@@ -228,7 +228,7 @@ def webm8_to_best_hit(m8_path, best_csv, top3_csv, all_csv=None):
     try:
         from config import FOLDSEEK_EVALUE_MAX, FOLDSEEK_SCORE_OVERRIDE
     except Exception:
-        FOLDSEEK_EVALUE_MAX, FOLDSEEK_SCORE_OVERRIDE = 0.1, 200
+        FOLDSEEK_EVALUE_MAX, FOLDSEEK_SCORE_OVERRIDE = 0.1, float("inf")
 
     # hit rows only (the server's tarball also holds taxonomy report rows)
     rows = [r for r in (l.split("\t") for l in _P(m8_path).read_text().splitlines()
@@ -244,6 +244,10 @@ def webm8_to_best_hit(m8_path, best_csv, top3_csv, all_csv=None):
     for c in ("pident", "evalue_raw", "score_raw", "qcov_aa"):
         df[c] = pd.to_numeric(df[c], errors="coerce")
     df = df.rename(columns={"evalue_raw": "evalue", "score_raw": "score"})
+    # target length from the target sequence -> target coverage (name transferability)
+    from utils import target_cov_frac
+    df["tlen"] = df["tseq"].fillna("").str.len().where(lambda n: n > 0)
+    df["tcov_frac"] = target_cov_frac(df["tstart"], df["tend"], df["tlen"])
     quality_ok = (df["evalue"].fillna(999) < FOLDSEEK_EVALUE_MAX) | \
                  (df["score"].fillna(0) >= FOLDSEEK_SCORE_OVERRIDE)
     df["informative"]           = df["description"].apply(_is_informative_fs) & quality_ok

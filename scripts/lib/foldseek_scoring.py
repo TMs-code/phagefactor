@@ -17,7 +17,7 @@ Functions exported:
   _is_generic_name          : detect orf/Y-gene/UPF-style generic labels
   _top3_agrees              : 2+ of top-3 share the same function
   _upgrade_description      : pick the most informative variant
-  _compute_fs_confidence    : CONFIDENT / GOOD / BORDERLINE / WEAK / NO_HIT
+  _compute_fs_confidence    : CONFIDENT / GOOD / BORDERLINE / NO_HIT
   build_best_and_top3       : per-gene best-hit + top-3 frame builders
   _DEFENSE_ANY              : regex (lexicon.DEFENSE_ANY, exported for re-use)
 """
@@ -361,7 +361,8 @@ def _low_info(desc: str) -> bool:
     return _is_low_information(desc) and not _names_known_function(desc)
 
 
-_TIER_RANK = {"NO_HIT": 0, "WEAK": 1, "BORDERLINE": 2, "GOOD": 3, "CONFIDENT": 4}
+# _TIER_RANK is defined once, further down (the module-level value is what every function
+# reads at call time).
 _FRAGMENT_TAG = re.compile(r"\s*\(fragment\)\s*$", re.I)
 
 
@@ -545,7 +546,7 @@ def _upgrade_description(best_desc: str, top3_descs: list,
 
 def _compute_fs_confidence(evalue, score, top3_inf_descs: list,
                            has_any_hit: bool, anchor: str = None) -> str:
-    """Rate the FoldSeek structural-match quality (CONFIDENT/GOOD/BORDERLINE/WEAK/NO_HIT).
+    """Rate the FoldSeek structural-match quality (CONFIDENT/GOOD/BORDERLINE/NO_HIT).
 
     CONFIDENT requires EITHER a strong evalue (<=1e-3 + score>=200) OR top3
     agreement.  A high score alone (sc >= 300) without top3 agreement is
@@ -580,21 +581,26 @@ def _compute_fs_confidence(evalue, score, top3_inf_descs: list,
     if agrees and ((ev is not None and ev <= FS_CONFIDENT_EVALUE) or sc >= FS_CONFIDENT_TOP3_SCORE):
         return "CONFIDENT"
 
-    if (ev is not None and ev <= FS_GOOD_EVALUE) or sc >= FS_GOOD_SCORE:
+    # Score never sets a tier on its own: a raw bitscore is neither length- nor
+    # database-corrected (Spearman with query length 0.77), while the e-value is. Score is
+    # used for ranking and tie-breaking only.
+    if ev is not None and ev <= FS_GOOD_EVALUE:
         return "GOOD"
     if agrees and ev is not None and ev <= FS_GOOD_TOP3_EVALUE:
         return "GOOD"
 
+    # The score term below is not score-alone: it requires top-3 agreement.
     if agrees and ((ev is not None and ev <= FS_BORDERLINE_EVALUE) or sc >= FS_BORDERLINE_SCORE):
         return "BORDERLINE"
     if ev is not None and ev <= FS_BORDERLINE_EVALUE:
         return "BORDERLINE"
-    if sc >= FS_BORDERLINE_SCORE and (ev is None or ev <= FS_BORDERLINE_SCOREONLY_EVALUE):
-        return "BORDERLINE"
 
-    return "WEAK"
+    # A hit that cannot be tiered - no usable e-value - is not usable evidence.
+    return "NO_HIT"
 
 
+# Tier order used everywhere (incl. functions defined above, and 04_curate).
+# "WEAK" is not produced; the key lets a table that carries it still rank.
 _TIER_RANK = {"CONFIDENT": 3, "GOOD": 2, "BORDERLINE": 1, "WEAK": 0, "NO_HIT": 0}
 
 
@@ -610,7 +616,7 @@ def _phage_part(desc: str) -> float:
 
 
 def gate_phage_boost(hits: pd.DataFrame, top_n: int = 20) -> pd.DataFrame:
-    """The phage boost may not lift a BORDERLINE/WEAK hit above a GOOD/CONFIDENT one
+    """The phage boost may not lift a BORDERLINE hit above a GOOD/CONFIDENT one
     ('Phage portal protein' 159, e 0.1 over 'AntA/AntB antirepressor' 229, e 1e-3).
 
     Each hit gets its own tier from its e-value and score; a hit backed by another
@@ -645,7 +651,7 @@ def gate_phage_boost(hits: pd.DataFrame, top_n: int = 20) -> pd.DataFrame:
             tiers.append(_TIER_RANK[_compute_fs_confidence(
                 ev, sc, [d, d] if agrees else [d], True)])
         if max(tiers) >= _TIER_RANK["GOOD"]:
-            # 2. the boost does not lift a BORDERLINE/WEAK hit over a GOOD+ one
+            # 2. the boost does not lift a BORDERLINE hit over a GOOD+ one
             for idx, t, d in zip(grp.index, tiers, descs):
                 if t < _TIER_RANK["GOOD"] and _phage_part(d) > 1.0 \
                         and king.get(idx, "") != "Eukaryote":   # already unboosted
@@ -695,7 +701,8 @@ def build_best_and_top3(hits: pd.DataFrame, all_genes: list) -> tuple:
     # the fs_db column is empty all the way to final_annotations_table.csv, so
     # there is no way to tell whether a call came from pdb100 / afdb50 /
     # afdb-swissprot — i.e. no way to judge what each database contributes.
-    _extra_cols = [c for c in ["aa_length", "foldseek_subdb", "kingdom", "kingdom_source"]
+    _extra_cols = [c for c in ["aa_length", "foldseek_subdb", "kingdom", "kingdom_source",
+                               "tlen", "tcov_frac"]
                    if c in best.columns]
     best = best[["gene", "accession", "description", "taxname",
                  "pident", "evalue", "score", "composite_score",
@@ -765,6 +772,12 @@ def build_best_and_top3(hits: pd.DataFrame, all_genes: list) -> tuple:
     else:
         best["foldseek_qcov_frac"]    = float("nan")
         best["foldseek_partial_match"] = False
+    # Target length / coverage of the best hit (NaN for searches made before
+    # tlen was requested).  Reported only; no tier depends on it.
+    best = best.rename(columns={"tlen": "foldseek_tlen", "tcov_frac": "foldseek_tcov_frac"})
+    for c in ("foldseek_tlen", "foldseek_tcov_frac"):
+        if c not in best.columns:
+            best[c] = float("nan")
 
     # Drop same_host / defense_flag for non-useful descriptions
     not_useful = (

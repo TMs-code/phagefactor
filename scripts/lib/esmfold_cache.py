@@ -269,7 +269,7 @@ def fold_and_search(pairs: Iterable[Tuple[str, str]], dbs: List[str],
             "  It could not fold a 27 aa peptide, so this is the SERVICE, not your\n"
             "  Web search needs structures, so without ESMFold it cannot run.\n"
             "\n  Use instead:\n"
-            "   1. LOCAL search, small DBs (~5.5 GB, no folding -- phold already\n"
+            "   1. LOCAL search, small DBs (~8 GB, no folding -- phold already\n"
             "      wrote the 3Di):\n"
             "        phagefactor databases --pdb100 --swissprot\n"
             "        phagefactor run --config search_mode=local \\\n"

@@ -23,17 +23,17 @@ ATCGN-only contigs default to genome. Detection is redone at every launch and
 writes nothing into the input dir. Override with `input_mode: genome|protein|pangenome`.
 
 ### Genome mode (mode 1)
-One nucleotide FASTA per prophage in `input/fasta/<NAME>.fasta`, names in
-`input/prophage_list.txt`.
+One nucleotide FASTA per prophage in `input/fasta/<NAME>.fasta`. The prophage names
+are the file names, sorted. `input/prophage_list.txt` is optional and overrides that:
+it sets the names *and* their order, which is how you run a subset of `input/fasta/`.
 ```
-00c pharokka_array → 01 phold_array → 01c merge + 01d merge_3di → 02 → 03 → 04 → 05 → 06 → 07 → 09 report
+00c pharokka → 01 phold → 01c merge → 02 → 03 → 04 → 05 → 06 → 07 → 09 report
 ```
 - Pharokka uses **Phanotate** (catches small phage ORFs; do not pass `--fast`). FASTA
   headers are reduced to the sequence id first (Phold rejects colons in the GenBank).
 - Phold runs on CPU by default; `phold_gpu: true` for GPU + autotune.
-- The FoldSeek **target set = original Pharokka hypotheticals** (not Phold's
-  post-rescue product) — this preserves the merged-evidence rescues even as newer
-  Phold versions annotate more proteins up front.
+- The FoldSeek **target set = original Pharokka hypotheticals**, not Phold's
+  post-rescue product.
 
 ### Protein mode (mode 2 / bulk CDS)
 Bulk protein FASTA; **all sequences treated as hypothetical candidates**.
@@ -45,8 +45,8 @@ Bulk protein FASTA; **all sequences treated as hypothetical candidates**.
 - **Pre-CDS-computed sub-mode**: if you supply a source-genome FASTA + prophage
   window coordinates (+ a rich gene-metadata CSV with absolute coords),
   `05_build_output.py` (part of the curate step) rebuilds a GenBank so
-  genome-style outputs work even though there was no Pharokka run (used for
-  the citro phiNP/phiSM eggNOG inputs).
+  genome-style outputs work even though there was no Pharokka run (for
+  eggNOG-annotated inputs).
 
 ### Pangenome sub-mode (bulk CDS, no genome coordinates)
 
@@ -69,8 +69,7 @@ workflow translates it and continues as protein mode.
   `<run>/split/pangenome/pangenome_id_map.csv` (`clean_id,orig_id,group,nt_len,aa_len`).
   The translated FASTA also stays in the run dir; the input dir is not touched.
 - **`detect_input_type.py`** returns the `pangenome` verdict for a bulk nucleotide
-  CDS set (≥ `PANGENOME_MIN_RECORDS`, default 20, short nucleotide-only records),
-  instead of silently choosing genome mode and Phanotate-recalling every record.
+  CDS set (≥ `PANGENOME_MIN_RECORDS`, default 20, short nucleotide-only records).
 - **`00p_split_protein_batches.py`** guards protein mode against nucleotide input:
   if the FASTA is DNA it stops before any job with a pointer to the pangenome path.
 - **No `prophage_windows.csv` / `genome/`** → step 05 skips the GenBank and there
@@ -117,7 +116,7 @@ database or index. Pharokka and PHold still need their databases. **Experimental
 
 It runs on the machine that launched the workflow (the login node on a cluster),
 since compute nodes usually have no internet. On a workstation, prefer
-`search_mode: local` with pdb100 + afdb-swissprot (~5.5 GB); `phagefactor check`
+`search_mode: local` with pdb100 + afdb-swissprot (~8 GB); `phagefactor check`
 lists what is installed. `search_mode: none` curates on pharokka + phold only.
 
 ## Quick selector
@@ -127,5 +126,5 @@ lists what is installed. `search_mode: none` curates on pharokka + phold only.
 | Per-prophage genomes, cluster + DBs | genome | `--slurm` | `local` |
 | Per-prophage genomes, workstation, small DBs | genome | local | `local` |
 | Bulk CDS / pangenome proteins, cluster | protein / pangenome | `--slurm` | `local` |
-| eggNOG-annotated source genome (citro) | protein (pre-CDS sub-mode) | either | `local` |
+| eggNOG-annotated source genome | protein (pre-CDS sub-mode) | either | `local` |
 | No FoldSeek databases (Pharokka/PHold DBs only) | any | either | `webapi` |

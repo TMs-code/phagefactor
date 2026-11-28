@@ -469,7 +469,8 @@ const PF = /*__PF_DATA__*/null;
       ["Best hit", esc(g.fs_description)], ["Accession", accLink(g.fs_accession, g.fs_db)], ["Database", esc(g.fs_db)],
       ["Organism", esc(g.fs_taxname)], ["Confidence", esc(g.fs_confidence)], ["Score", esc(g.fs_score)],
       ["E-value", fmtE(g.fs_evalue)], ["Identity", g.fs_pident ? `${(+g.fs_pident * (+g.fs_pident <= 1 ? 100 : 1)).toFixed(0)}%` : ""],
-      ["Query cover", g.fs_qcov_frac ? `${(+g.fs_qcov_frac * 100).toFixed(0)}%` : ""], ["Same host", esc(g.fs_same_host)],
+      ["Query cover", g.fs_qcov_frac ? `${(+g.fs_qcov_frac * 100).toFixed(0)}%` : ""],
+      ["Target cover", g.fs_tcov_frac ? `${(+g.fs_tcov_frac * 100).toFixed(0)}%${num(g.fs_tlen) ? ` of ${num(g.fs_tlen).toFixed(0)} aa` : ""}` : ""], ["Same host", esc(g.fs_same_host)],
     ]);
     if (top3.length) h += `<h4>FoldSeek top-3</h4><ol>${top3.map((t, i) => `<li>${esc(t)}${kng[i] && kng[i] !== "Unknown" ? ` <span class="badge">${esc(kng[i])}</span>` : ""}</li>`).join("")}</ol>`;
     if (M.has_phynteny) h += `<h4>Phynteny / synteny</h4>` + dl([

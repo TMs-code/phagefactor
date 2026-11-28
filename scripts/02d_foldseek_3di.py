@@ -86,7 +86,7 @@ from config import (
     HOST_GENUS,
     FOLDSEEK_CMD, FOLDSEEK_THREADS, FOLDSEEK_LOCAL_DBS,
 )
-from utils import log, section
+from utils import log, section, target_cov_frac
 from taxonomy import (add_kingdom_columns, kingdom_counts_log, default_resolver,
                       DOMAIN_TAXIDS, KINGDOMS)
 
@@ -158,16 +158,24 @@ LOCAL_FMT_CORE = (
     "evalue,bits,qcov"
 )
 LOCAL_FMT_TAX = "taxid,taxname,taxlineage"
+# Trailing sequence-only columns, appended AFTER the taxonomy block so files
+# written by older versions (no trailing columns) still parse: the missing
+# cells are padded empty.  tlen = target length, for target coverage
+# (name transferability: a short query matching a small part of a long target).
+LOCAL_FMT_TRAIL = "tlen"
 LOCAL_COLS_CORE = LOCAL_FMT_CORE.split(",")   # 13
 LOCAL_COLS_TAX  = LOCAL_FMT_TAX.split(",")    # 3
+LOCAL_COLS_TRAIL = LOCAL_FMT_TRAIL.split(",")  # 1
 ALL_HITS_PER_GENE = 50     # rows per gene written to all_hits.csv
-LOCAL_COLS = LOCAL_COLS_CORE + LOCAL_COLS_TAX  # 16: per-DB m8 layout
+LOCAL_COLS = LOCAL_COLS_CORE + LOCAL_COLS_TAX + LOCAL_COLS_TRAIL  # 17: per-DB m8 layout
 # Per-gene m8 files add 'source_db' (which FOLDSEEK_LOCAL_DBS entry each hit
 # came from) as column 16 and move taxlineage after it, so per-gene files
 # written before taxlineage was requested (16 columns) still parse: their
 # lineage cell is just empty and the domain comes from the taxid instead.
-LOCAL_COLS_OUT = LOCAL_COLS_CORE + ["taxid", "taxname", "source_db", "taxlineage"]  # 17
-N_LOCAL_COLS = len(LOCAL_COLS_OUT)             # 17
+# Files written before tlen was requested (17 columns) parse with tlen empty.
+LOCAL_COLS_OUT = (LOCAL_COLS_CORE + ["taxid", "taxname", "source_db", "taxlineage"]
+                  + LOCAL_COLS_TRAIL)          # 18
+N_LOCAL_COLS = len(LOCAL_COLS_OUT)             # 18
 
 
 def _db_has_taxonomy(db_path: Path) -> bool:
@@ -177,13 +185,15 @@ def _db_has_taxonomy(db_path: Path) -> bool:
 
 def _pad_m8_taxonomy(m8_path: Path, n_target_cols: int) -> None:
     """
-    Pad each non-comment row in an m8 file to exactly `n_target_cols` columns
-    by appending empty tab-separated cells.  Used after convertalis against a
-    DB without taxonomy so the resulting file is column-compatible with the
-    DBs that DO have taxonomy.
+    Normalise an m8 written against a DB WITHOUT taxonomy to the per-DB layout
+    core + taxonomy + trailing columns (LOCAL_COLS).  convertalis was asked for
+    core + trailing only, so empty taxonomy cells are INSERTED between the
+    core block and the trailing block (appending them would shift tlen into
+    the taxid column).  Rows already at full width are left unchanged.
     """
     if not m8_path.exists() or m8_path.stat().st_size == 0:
         return
+    n_core, n_tax = len(LOCAL_COLS_CORE), len(LOCAL_COLS_TAX)
     out_lines = []
     changed = False
     for line in m8_path.read_text().splitlines():
@@ -192,7 +202,8 @@ def _pad_m8_taxonomy(m8_path: Path, n_target_cols: int) -> None:
             continue
         parts = line.split("\t")
         if len(parts) < n_target_cols:
-            parts = parts + [""] * (n_target_cols - len(parts))
+            parts = parts[:n_core] + [""] * n_tax + parts[n_core:]
+            parts = parts[:n_target_cols] + [""] * (n_target_cols - len(parts))
             changed = True
         out_lines.append("\t".join(parts))
     if changed:
@@ -772,13 +783,24 @@ def run_foldseek_easy_search(
     Returns True on success, False on failure.
     """
     if out_m8.exists() and out_m8.stat().st_size > 0:
-        n = sum(1 for l in out_m8.read_text().splitlines()
-                if l and not l.startswith("#"))
-        if n > 0:
+        rows = [l for l in out_m8.read_text().splitlines()
+                if l and not l.startswith("#")]
+        n = len(rows)
+        # A cached m8 is only reusable if it has the columns the CURRENT format string asks
+        # for. An older file written before a column was added parses with that column empty,
+        # which silently disables whatever depends on it (target coverage needs tlen).
+        want = len(LOCAL_COLS_CORE) + (len(LOCAL_COLS_TAX) if _db_has_taxonomy(db_path) else 0) \
+            + len(LOCAL_COLS_TRAIL)
+        have = len(rows[0].split("\t")) if n else 0
+        if n > 0 and have >= want:
             log(f"  {db_name}: result file exists ({n} hits) — skip")
             return True
-        # zero-row cache from a previous failed/empty run: remove and re-search
-        log(f"  {db_name}: cached m8 has 0 hits — re-running search")
+        if n > 0:
+            log(f"  {db_name}: cached m8 has {have} columns, this version writes {want} "
+                f"(missing: {', '.join(LOCAL_COLS[have:want]) or 'unknown'}) — re-running search")
+        else:
+            # zero-row cache from a previous failed/empty run: remove and re-search
+            log(f"  {db_name}: cached m8 has 0 hits — re-running search")
         try:
             out_m8.unlink()
         except OSError:
@@ -796,8 +818,8 @@ def run_foldseek_easy_search(
     # taxdump and errors "names.dmp, nodes.dmp, merged.dmp ... could not be
     # found!".  We pad the resulting m8 to a uniform column count afterwards.
     has_tax = _db_has_taxonomy(db_path)
-    fmt = LOCAL_FMT_CORE + ("," + LOCAL_FMT_TAX if has_tax else "")
-    n_target_cols = len(LOCAL_COLS_CORE) + len(LOCAL_COLS_TAX)
+    fmt = LOCAL_FMT_CORE + ("," + LOCAL_FMT_TAX if has_tax else "") + "," + LOCAL_FMT_TRAIL
+    n_target_cols = len(LOCAL_COLS)
 
     with tempfile.TemporaryDirectory(prefix="foldseek_3di_") as tmpdir:
         tmp = Path(tmpdir)
@@ -873,7 +895,7 @@ def run_foldseek_easy_search(
                     "--max-seqs", str(max_seqs),
                     "--threads", str(threads),
                     # NOTE: do NOT add --db-load-mode 2 (mmap) here. With <index-size
-                    # RAM the 196GB afdb50 index thrashes from disk (~6min -> >1h).
+                    # RAM the ~196 GB afdb50 index thrashes from disk (~6min -> >1h).
                     # Keep default load-to-RAM + 256 GB (workflow.yaml resources: foldseek_search).
                 ]
                 if _sbsb_supported:
@@ -933,6 +955,8 @@ def run_foldseek_easy_search(
                 "--format-output", fmt,
                 "--prostt5-input",
             ], desc=f"easy-search ({db_name})")
+            if not has_tax:
+                _pad_m8_taxonomy(out_m8, n_target_cols)
 
             n = sum(1 for l in out_m8.read_text().splitlines()
                     if l and not l.startswith("#"))
@@ -973,7 +997,7 @@ def split_and_merge_hits(per_db_m8_files: list, raw_hits_dir: Path,
         if not lines:
             continue
         rows = []
-        # Pad each row to the DATA column count (LOCAL_COLS = 16; per-DB files
+        # Pad each row to the DATA column count (LOCAL_COLS = 17; per-DB files
         # from before taxlineage have 15, their lineage stays empty).  The
         # source_db tag is added as a separate column below, NOT padded in.
         # Using N_LOCAL_COLS here would mismatch the DataFrame columns and
@@ -1014,7 +1038,7 @@ def split_and_merge_hits(per_db_m8_files: list, raw_hits_dir: Path,
     log(f"  After deduplication: {len(combined)} hits")
 
     # Write per-gene files (same filename convention as 02b: {gene_id}.m8)
-    # 17-column TSV: LOCAL_COLS_OUT (source_db before taxlineage)
+    # 18-column TSV: LOCAL_COLS_OUT (source_db before taxlineage, tlen last)
     n_written = 0
     for gene_id, group in combined.groupby("query"):
         out_path = raw_hits_dir / f"{gene_id}.m8"
@@ -1041,8 +1065,9 @@ def parse_local_m8_file(m8_path: Path, gene_id: str) -> pd.DataFrame:
       - 'qcov'   is fraction 0-1 (web API 'qcov_aa' is absolute residue count)
       - No 'lddt' column (dropped -- requires queryDB_ca which mmseqs2's
         createdb doesn't write; foldseek_scoring.py never reads it).
-      - 13 core + taxid, taxname, source_db, taxlineage = 17 columns (web
-        API has 21).  Older per-gene files have 16 (no taxlineage).
+      - 13 core + taxid, taxname, source_db, taxlineage + tlen = 18 columns
+        (web API has 21).  Older per-gene files have 16 (no taxlineage) or
+        17 (no tlen); the missing cells parse as empty / NaN.
     """
     content = m8_path.read_text().strip()
     if not content:
@@ -1071,8 +1096,9 @@ def parse_local_m8_file(m8_path: Path, gene_id: str) -> pd.DataFrame:
     df["foldseek_subdb"] = df["source_db"].map(_classify_subdb)
 
     # Numeric conversions
-    for col in ["fident", "evalue", "bits", "qcov", "alnlen"]:
+    for col in ["fident", "evalue", "bits", "qcov", "alnlen", "tlen", "tstart", "tend"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
+    df["tcov_frac"] = target_cov_frac(df["tstart"], df["tend"], df["tlen"])
 
     # Rename to match internal schema
     df = df.rename(columns={
@@ -1570,9 +1596,12 @@ def main():
             hits[["gene", "accession", "foldseek_subdb"]]
             .drop_duplicates(["gene", "accession"])
         )
-        if "accession" in best.columns:
+        # build_best_and_top3 already carries foldseek_subdb when hits has it;
+        # merging again would duplicate it as foldseek_subdb_x/_y and leave
+        # fs_db empty downstream. Only fill it where it is missing.
+        if "accession" in best.columns and "foldseek_subdb" not in best.columns:
             best = best.merge(subdb_map, on=["gene", "accession"], how="left")
-        if "accession" in top3.columns:
+        if "accession" in top3.columns and "foldseek_subdb" not in top3.columns:
             top3 = top3.merge(subdb_map, on=["gene", "accession"], how="left")
 
     # ---- Add prophage + foldseek_top3 columns (cluster enrichment) ----

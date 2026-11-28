@@ -7,8 +7,8 @@ source it was read from (`kingdom_source`):
   1. lineage : FoldSeek's own `taxlineage` column (local search, DB with a
                `_taxonomy` file). Exact, needs no extra download.
   2. taxid   : the hit's taxid walked up an NCBI taxdump (nodes.dmp +
-               merged.dmp in databases.taxdump). Covers web-API mode, FFAL
-               tables and runs searched before taxlineage was requested.
+               merged.dmp in databases.taxdump). Covers web-API mode and any
+               hit table that carries a taxid but no lineage.
   3. name    : keyword match on the organism name (lexicon lists). Last
                resort: misses many eukaryotic genera.
 

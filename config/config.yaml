@@ -16,7 +16,7 @@ project:
 
 # --- Layout -----------------------------------------------------------------
 paths:
-  # INPUT — the user's data (contains fasta/ + prophage_list.txt). May be an
+  # INPUT — the user's data (fasta/, and optionally prophage_list.txt). May be an
   # ABSOLUTE path, or override with the PHAGEFACTOR_INPUT env var. fasta/ and
   # prophage_list.txt are always resolved *inside* input_dir.
   input_dir:      input
@@ -72,7 +72,11 @@ databases:
 foldseek:
   threads: 16
   evalue_max: 0.1                  # Gate 1 quality filter
-  score_override: 200             # rescue: keep hit if score >= this even if evalue >= max
+  # Rescue route, OFF. Would keep a hit whose evalue >= evalue_max when its alignment score
+  # reaches this value. `null` disables it. A raw score is not length- or database-corrected,
+  # so promiscuous folds reach high scores against unrelated targets; the e-value is the
+  # scoring axis. Set to a number to enable.
+  score_override: null
   prostt5_mask_threshold: 25       # per-residue 3Di masking (0 = off)
   # Candidates FoldSeek keeps per query (its own default). Lower values can drop
   # the best hits of large protein families, and which ones are dropped then
@@ -81,19 +85,37 @@ foldseek:
   # Structural-confidence tiers (evalue = e, score = s), evaluated top-down.
   # CONFIDENT: (e <= confident_evalue AND s >= confident_score)
   #            OR (top-3 agree AND (e <= confident_evalue OR s >= confident_top3_score))
-  # GOOD:      (e <= good_evalue OR s >= good_score)
+  # GOOD:      (e <= good_evalue)
   #            OR (top-3 agree AND e <= good_top3_evalue)
-  # BORDERLINE:(e <= borderline_evalue) OR (s >= borderline_score AND e <= borderline_scoreonly_evalue)
+  # BORDERLINE:(e <= borderline_evalue)
   #            OR (top-3 agree AND (e <= borderline_evalue OR s >= borderline_score))
+  # Score never sets a tier by itself: a raw bitscore is not length- or database-corrected
+  # (Spearman with query length 0.77). It is used for ranking and tie-breaking only.
   confident_evalue:            1.0e-3
   confident_score:             200
   confident_top3_score:        300
   good_evalue:                 0.01
+  # UNUSED: score does not set a tier on its own. Read, so an existing file does not break.
   good_score:                  200
   good_top3_evalue:            0.05
   borderline_evalue:           0.1
   borderline_score:            90
+  # UNUSED. borderline_score above IS used, but only together with top-3 agreement.
   borderline_scoreonly_evalue: 0.5
+  # Target coverage = name transferability (step 04 review flag). A FoldSeek name
+  # is flagged for review, and is NOT merged with phold's, when the query covers
+  # < tcov_max of a target > len_ratio_min x longer, unless
+  #   - it is a domain-level name (lexicon DOMAIN_LEVEL_TERMS) with query coverage
+  #     >= domain_qcov_min (the query IS the domain), or
+  #   - phold agrees and phold's own target coverage is >= phold_tcov_ok.
+  # Needs the FoldSeek target length (tlen), so it is inert on m8 files written before
+  # tlen was requested: re-run the search to populate it.
+  coverage:
+    enabled:         true
+    tcov_max:        0.5
+    len_ratio_min:   1.5
+    domain_qcov_min: 0.7
+    phold_tcov_ok:   0.5
   # Host-aware ranking boost for hits whose taxname matches project.host_genus.
   # Ranking ONLY (never changes the confidence tier). Set 1.0 to disable.
   # WARNING: usefulness is host-dependent — a host that is heavily represented in
@@ -131,7 +153,7 @@ curate:
 phynteny:
   threshold: 0.8
 
-# --- Optional pre-CDS-computed sub-mode (e.g. citro/eggNOG inputs) -----------
+# --- Optional pre-CDS-computed sub-mode (e.g. eggNOG-annotated inputs) -------
 # Build a base GBK from absolute host-genome coords when there is no Pharokka GBK.
 precomputed:
   source_genome_fasta:  input/genome/source_genome.fasta

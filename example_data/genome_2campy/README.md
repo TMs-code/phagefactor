@@ -9,7 +9,7 @@ genome_2campy/input/
 ├── fasta/
 │   ├── CJIE1.fasta        # one nucleotide FASTA per prophage (header = >NAME)
 │   └── CJIE2.fasta
-└── prophage_list.txt      # the prophage basenames, one per line
+└── prophage_list.txt      # optional: fixes the set and order (else the file names)
 ```
 
 Two representative *Campylobacter jejuni* prophages, CJIE1 (39.3 kb) and CJIE2 (40.3 kb).

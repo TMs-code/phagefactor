@@ -35,7 +35,7 @@ not found, set its path with `micromamba:` in `config/workflow.yaml`.
 
 ```bash
 phagefactor init /path/Jobs/MyProject       # once: config/ + input/
-# input/fasta/ (+ input/prophage_list.txt in genome mode); edit config/*.yaml
+# input/fasta/ (genome mode: one <NAME>.fasta per prophage); edit config/*.yaml
 
 tmux new -s pf                              # the driver must outlive your login session
 micromamba activate pf_snakemake            # NOT the tool env: the jobs switch to it themselves
@@ -122,7 +122,7 @@ from now:
 
 | You change | Re-runs |
 |---|---|
-| curation code (`04_curate_annotations.py`, `05_build_output.py`) or `curate:` thresholds | curate (+ build output) |
+| curation code (`04_curate_annotations.py`, `05_build_output.py`), `curate:` thresholds, or `foldseek.coverage:` (read by step 04) | curate (+ build output) |
 | `lib/rules.py` (naming rules, also used by the FoldSeek vote) | FoldSeek post-processing → compare → curate |
 | `lib/lexicon.py`, `lib/utils.py`, `lib/taxonomy.py`, installing the NCBI taxdump | FoldSeek post-processing → compare → curate |
 | `foldseek:` scoring settings (tiers, `low_info_malus`, `host_boost`…), `lib/foldseek_scoring.py`, `02d_foldseek_3di.py` | FoldSeek post-processing → compare → curate |
@@ -158,14 +158,14 @@ phagefactor run --dag | dot -Tsvg > dag.svg   # picture of the jobs
 - **Step logs:** `<run_dir>/logs/smk/<step>.log`.
 - **SLURM job logs:** `<run_dir>/.snakemake/slurm_logs/`.
 
-### Plain Snakemake, as a module (since 1.2)
+### Plain Snakemake, as a module
 
 The repo follows the
 [workflow catalog](https://snakemake.github.io/snakemake-workflow-catalog) layout,
 so it also runs without the `phagefactor` command, and other workflows can include it:
 
 ```bash
-snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.2.0
+snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.3.0
 cd myjob && snakemake --cores all --sdm conda
 ```
 
@@ -179,26 +179,12 @@ settings with `config:`: the `config.yaml` sections (`project`, `foldseek`,
 
 `--sdm conda` builds `envs/phagefactor.yaml` and `envs/phynteny.yaml` and runs
 each job in its rule's env. Without it, jobs use `tools_env` / `phynteny_env` as
-above. Keep one route per run dir: the profiles' `software-env` rerun trigger can
-treat a switch as a software change and re-run finished steps.
+above. Use one route per run dir: switching routes is seen as a software change and
+re-runs finished steps.
 
 ---
 
-## 4. Run dirs made by version 1.0
-
-They are continued as they are (`--config run_dir=/path/to/run`): the dry run
-lists FoldSeek post-processing → compare → curate → phynteny → report, and keeps
-pharokka, phold and the search. If it also lists `pharokka`, `split_proteins` or
-the search although the inputs did not change (input files copied again after the
-run), mark those steps as done once, then dry-run again:
-
-```bash
-phagefactor run --slurm --config run_dir=/path/to/run --touch --until foldseek_search
-```
-
----
-
-## 5. Tests
+## 4. Tests
 
 ```bash
 micromamba activate pf_snakemake          # has snakemake + pandas/biopython for the mocks

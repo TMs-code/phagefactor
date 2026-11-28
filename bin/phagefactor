@@ -43,8 +43,8 @@ cmd_init() {
     cat <<EOF
 
 Project ready: $(cd "$d" && pwd)
-  1. put your FASTA files in input/fasta/ (genome mode: one per prophage, plus
-     input/prophage_list.txt with one name per line; see docs/modes.md)
+  1. put your FASTA files in input/fasta/ (genome mode: one per prophage, named
+     <NAME>.fasta -- the file names become the prophage names; see docs/modes.md)
   2. check config/config.yaml (host_genus, databases) and config/workflow.yaml
   3. cd $d && phagefactor run -n      (dry run), then phagefactor run [--slurm]
 EOF

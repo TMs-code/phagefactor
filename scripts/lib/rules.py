@@ -204,6 +204,40 @@ CATEGORY_RULES = [
 ]
 
 
+# FINAL-CATEGORY refinements. Applied ONLY when the final category
+# is being set (04_curate._infer_function_cat), never inside the curation gates: the gates use
+# category_from_text() as an informativeness signal, and giving bare 'ATPase' or 'chaperone' a
+# category there would let low-information FoldSeek names stand on their own.
+# Order = first match wins.
+FINAL_CATEGORY_RULES = [
+    (re.compile(r"alanyl.D.glutamate|murein|transglycosylase|\bSLT\b", re.I), "lysis"),
+    (re.compile(r"deoxy\w*nucleoside.{0,20}kinase|nucleoside monophosphate kinase|nudix|\bmutT\b|"
+                r"monophosphate phosphatase|pyrophosphohydrolase|\bSMC\b|chromosome segregation|"
+                r"(tRNA|rRNA|cytidine).{0,25}acetyltransferase|acetyltransferase.{0,25}(tRNA|rRNA|cytidine)", re.I),
+     _DNA),
+    (re.compile(r"phosphoesterase|phosphohydrolase|hydrolase|glycosidase|glycosylase|\bATPase\b|"
+                r"protease|peptidase|Fe.S|\bDnaJ\b|chaperone|ferric uptake|sialyltransferase|"
+                r"acetyltransferase|oxidoreductase|\bkinase\b", re.I),
+     _MORON),
+]
+
+
+def category_for_final(text: str) -> str:
+    """Category for the FINAL annotation: category_from_text(), refined by
+    FINAL_CATEGORY_RULES when that gives only 'unknown function' or 'other', or when
+    a nucleotide-/cell-wall-specific rule applies to a generic enzyme word."""
+    base = category_from_text(text)
+    if not text or not isinstance(text, str):
+        return base
+    for pat, cat in FINAL_CATEGORY_RULES:
+        if pat.search(text):
+            # specific rules (lysis / DNA) may correct a generic 'moron' read of e.g. 'kinase'
+            if base in ("unknown function", "other") or (base == _MORON and cat != _MORON):
+                return cat
+            return base
+    return base
+
+
 def category_from_text(text: str) -> str:
     """PHROG category inferred from a description, or 'unknown function'."""
     if not text or not isinstance(text, str):

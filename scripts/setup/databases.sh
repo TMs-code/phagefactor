@@ -4,17 +4,18 @@
 # Called by `phagefactor databases`, which sets the locations below; it can
 # also be run directly with them exported.
 #
-#   --pharokka   Pharokka annotation DB (genome mode; ~1-5 GB)
+#   --pharokka   Pharokka annotation DB (genome mode; ~2 GB)
 #   --phold      PHold DB (~2 GB; otherwise phold's own default location is used)
-#   --pdb100     FoldSeek pdb100 (experimental PDB structures, ~4 GB)
-#   --swissprot  FoldSeek afdb-swissprot (curated SwissProt AFDB, ~1.5 GB)
+#   --pdb100     FoldSeek pdb100 (experimental PDB structures, ~6 GB)
+#   --swissprot  FoldSeek afdb-swissprot (curated SwissProt AFDB, ~2 GB)
 #   --afdb50     FoldSeek afdb50 = AlphaFold DB UniProt50-minimal
-#                (~40-60 GB, ~350 GB free space needed during the download)
+#                (~210 GB; with --index the directory reaches ~550 GB)
 #   --taxdump    NCBI taxonomy (nodes.dmp + merged.dmp, ~70 MB download): the
-#                domain of FoldSeek hits that carry no lineage (search_mode=webapi,
-#                runs searched before v1.1). Local searches read the lineage from
-#                the FoldSeek databases themselves.
-#   --index      afdb50 3Di k-mer index: needs ~200 GB RAM, run it as its own
+#                domain of FoldSeek hits that carry no lineage (search_mode=webapi).
+#                Local searches read the lineage from the FoldSeek databases
+#                themselves.
+#   --index      afdb50 k-mer index (~340 GB); its 3Di half (~196 GB) is loaded into
+#                RAM by the search. Needs ~200 GB RAM to build, run it as its own
 #                job, e.g.  sbatch --mem=200G --time=04:00:00 --wrap "phagefactor databases --index"
 #   --all        everything except --index
 # search_mode=webapi needs none of the FoldSeek databases (docs/modes.md).
@@ -88,7 +89,7 @@ fs_download() {  # fs_download <foldseek name> <dir> <prefix>
     if [[ -f "${dir}/${prefix}.dbtype" ]]; then log "already installed"; return; fi
     mkdir -p "${dir}"
     # tmp on the SAME filesystem: foldseek renames from tmp into place, a
-    # cross-filesystem rename becomes a full copy (~350 GB for afdb50)
+    # cross-filesystem rename becomes a full copy (hundreds of GB for afdb50)
     tmp="${dir}/tmp_download"; mkdir -p "${tmp}"
     FOLDSEEK=$(tool foldseek)
     TMPDIR="${tmp}" ${FOLDSEEK} databases "${name}" "${dir}/${prefix}" "${tmp}"
@@ -100,7 +101,7 @@ if (( DO_SWISSPROT )); then fs_download Alphafold/Swiss-Prot afdb_swissprot_db a
 if (( DO_AFDB50 )); then
     mkdir -p "${FOLDSEEK_DB_ROOT}"
     avail=$(df -BG "${FOLDSEEK_DB_ROOT}" | awk 'NR==2 {gsub("G","",$4); print $4}')
-    if (( avail < 400 )); then warn "${avail} GB free on ${FOLDSEEK_DB_ROOT}; afdb50 needs ~400 GB during the download"; fi
+    if (( avail < 400 )); then warn "${avail} GB free on ${FOLDSEEK_DB_ROOT}; afdb50 is ~210 GB and needs room to unpack, and --index later brings the directory to ~550 GB"; fi
     fs_download Alphafold/UniProt50 afdb50_db afdb50
     [[ -f "${FOLDSEEK_DB_ROOT}/afdb50_db/afdb50_taxonomy" ]] \
         || warn "no afdb50_taxonomy file: hits will have no taxon names"

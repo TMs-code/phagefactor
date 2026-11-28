@@ -66,7 +66,7 @@ flowchart TD
     subgraph S04["04 · curate"]
         R1["sub-DB gate"] --> R2["agreement cases"]
         R2 --> R3["rule tree<br/>first match wins"]
-        R3 --> R4["post-checks<br/>domain · head vs tail"]
+        R3 --> R4["post-checks<br/>domain · head vs tail · target coverage"]
         R4 --> OV["overrides.tsv"]
     end
     CF --> SD

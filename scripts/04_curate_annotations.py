@@ -67,14 +67,18 @@ from config import (
     HOST_GENUS,
 )
 from config import SUBDB_CLOSE_MIN_FIDENT
-from utils import log, section, clean_str, is_informative, tokenize, fuzzy_score
+from config import (COVERAGE_FLAG_ENABLED, COVERAGE_TCOV_MAX, COVERAGE_LEN_RATIO_MIN,
+                    COVERAGE_DOMAIN_QCOV, COVERAGE_PHOLD_TCOV_OK)
+from lexicon import is_domain_level_name, shares_category
+from utils import log, section, clean_str, plain_str, is_informative, tokenize, fuzzy_score
 # relevant_domain: lexicon.py section G, the positive counterpart to the
 # promiscuous-fold list.
 from lexicon import relevant_domain
 from rules import clean_name as _rules_clean_name
 from lexicon import (is_informative_desc, classify as _classify, PDB_TRAILING_QUAL as _PDB_TRAILING_QUAL,
                      extract_pdb_description as _extract_pdb_description,
-                     TAG_DOMAIN_SUFFIX, TAG_GENE_LABEL, TAG_ORF_STYLE, TAG_WRAPPER)
+                     TAG_DOMAIN_SUFFIX, TAG_GENE_LABEL, TAG_ORF_STYLE, TAG_WRAPPER,
+                     TIER_PROPER)
 from lexicon import (
     COMPLEMENTARY_CATEGORY_MAP,
     GENERIC_WORDS,
@@ -255,7 +259,7 @@ def _apply_final_upgrades(desc: str, top3_str: str) -> str:
 
 
 # Map description text -> function category for proteins that have no PHold call
-from rules import category_from_text as _category_from_text
+from rules import category_from_text as _category_from_text, category_for_final as _category_for_final
 
 # FoldSeek descriptions carrying no real function beyond "some protein". Used to
 # decide when a specialized sub-DB hit (T6SS/T4SS/VFDB/CARD) should win over a
@@ -265,11 +269,16 @@ from rules import category_from_text as _category_from_text
 
 
 def _infer_function_cat(desc: str, current_cat: str) -> str:
-    """Category from the description when the current category is unknown.
-    A known PHold category is kept."""
+    """Category from the description when the current category is unknown, or is the
+    PHROG catch-all 'other' and the name gives a specific category. Any other known
+    PHold category is kept."""
+    if current_cat and current_cat.lower() == "other":
+        # PHROG 'other' is a catch-all: a specific category read from the final name wins
+        cat = _category_for_final(desc)
+        return cat if cat not in ("unknown function", "other") else current_cat
     if current_cat and current_cat.lower() not in ("unknown function", "na", "nan"):
         return current_cat
-    cat = _category_from_text(desc)
+    cat = _category_for_final(desc)
     return cat if cat != "unknown function" else (current_cat or "unknown function")
 
 
@@ -387,6 +396,45 @@ def _virion_part(desc) -> str:
     if _HEAD_PART.search(d):
         return "head"
     return ""
+
+
+def _num(v):
+    try:
+        f = float(v)
+        return f if f == f else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _partial_target(row, final_desc, source):
+    """Target-coverage check (name transferability) for a final name that uses the
+    FoldSeek best hit. Returns '' (no flag) or a short reason.
+
+    Flag when the query covers < COVERAGE_TCOV_MAX of a target longer than
+    COVERAGE_LEN_RATIO_MIN x the query, unless
+      - the PRE-FINAL FoldSeek description (step 03, before step-04 clean-up) is a
+        domain-level name and query coverage >= COVERAGE_DOMAIN_QCOV, or
+      - phold agrees and phold's own target coverage >= COVERAGE_PHOLD_TCOV_OK.
+    Inert (returns '') when the target length is unknown (older FoldSeek output)."""
+    if not COVERAGE_FLAG_ENABLED or source not in ("foldseek", "merged", "both agree"):
+        return ""
+    fs_desc = clean_str(row.get("foldseek_description", ""))
+    if source == "merged" and fs_desc.lower() not in str(final_desc).lower():
+        return ""                       # merged name did not keep the FoldSeek half
+    tcov, tlen = _num(row.get("foldseek_tcov")), _num(row.get("foldseek_tlen"))
+    qlen, qcov = _num(row.get("aa_length")), _num(row.get("foldseek_qcov_frac"))
+    if tcov is None or tlen is None or not qlen:
+        return ""
+    if not (tcov < COVERAGE_TCOV_MAX and tlen > COVERAGE_LEN_RATIO_MIN * qlen):
+        return ""
+    if is_domain_level_name(fs_desc) and qcov is not None and qcov >= COVERAGE_DOMAIN_QCOV:
+        return ""
+    p_tcov = _num(row.get("phold_tcov"))
+    if source == "both agree" and p_tcov is not None and p_tcov >= COVERAGE_PHOLD_TCOV_OK:
+        return ""
+    return (f"FoldSeek hit covers {tcov:.0%} of a {tlen:.0f} aa target "
+            f"({tlen / qlen:.1f}x the {qlen:.0f} aa query; query coverage "
+            f"{'NA' if qcov is None else f'{qcov:.0%}'})")
 
 
 def _head_tail_conflict(p_desc, final_desc):
@@ -780,7 +828,7 @@ def merge_annotations(row: pd.Series) -> tuple:
     top3         = clean_str(row.get("foldseek_top3", "NA"))
     defense_flag   = _flag(row, "foldseek_defense")
     fs_taxname     = clean_str(row.get("foldseek_taxname", "NA"))
-    fs_db          = clean_str(row.get("foldseek_db", "NA"))
+    fs_db          = plain_str(row.get("foldseek_db", "NA"))
     fs_promiscuous = _flag(row, "foldseek_promiscuous")
     # Flag from step 02, OR the current lexicon (so a keyword added since the
     # FoldSeek post-processing ran takes effect on a 04-only rerun).
@@ -1048,6 +1096,95 @@ def merge_annotations(row: pd.Series) -> tuple:
         # own (eIF5A, NuA4, PetP, a 65 aa 'major capsid'); the hit is kept in
         # foldseek_description / foldseek_confidence, the name in curation_suggestion.
         if fs_conf not in ("CONFIDENT", "GOOD"):
+            # A BORDERLINE FoldSeek-only name is decided on two tests, never dropped
+            # silently. TARGET COVERAGE: does the match explain the target, or only a
+            # fragment of a much longer protein? TOP-3 CATEGORY AGREEMENT: do the other best
+            # hits point at the same kind of protein? Coverage alone is too permissive - it
+            # sees only one failure mode and cannot tell a 6%-identity PilZ call from a real
+            # one. Both use existing vocabulary; the e-value separates nothing here.
+            #
+            # The coverage test here is the RAW rule, without the exemptions
+            # `_partial_target()` applies. Those exist to spare a curator a flag on a
+            # domain-level name; asserting that name is a stronger claim and needs the
+            # unexempted test.
+            # A characterized domain (lexicon section G) counts alongside a TIER_PROPER name:
+            # those domain labels carry a corroborated activity, which is the whole point of
+            # the positive list. _apply_relevant_domain() then renames the rescued gene to
+            # "<activity> (<domain> domain)" and flags it relevant_domain_review.
+            _rescuable = (fs_conf == "BORDERLINE" and is_informative(best_desc)
+                          and (_classify(best_desc)[0] == TIER_PROPER
+                               or relevant_domain(best_desc) is not None))
+            if _rescuable:
+                # A withheld gene is always EXPLAINED, but it only earns a review flag when a
+                # curator could actually act on it. An unnamed-but-high-confidence PHROG is
+                # such a handle; a gene with no independent evidence at all is not, and
+                # flagging it only dilutes the review list.
+                # borderline_unsupported never flags: the name was refused on measured
+                # evidence and the gene stays hypothetical, so there is nothing to decide.
+                _actionable = (p_phrog_l not in ("", "no_phrog", "nan")
+                               and p_conf == "high")
+                _tcov, _tlen = _num(row.get("foldseek_tcov")), _num(row.get("foldseek_tlen"))
+                _qlen = _num(row.get("aa_length"))
+                # Coverage must be MEASURED, not merely unflagged: _partial_target() returns
+                # "" both for clean coverage and for unknown tlen, so an m8 written before tlen
+                # was requested would otherwise rescue everything.
+                _have_cov = _tcov is not None and _tlen is not None and _qlen
+                _cov_ok = _have_cov and not (_tcov < COVERAGE_TCOV_MAX
+                                             and _tlen > COVERAGE_LEN_RATIO_MIN * _qlen)
+                # A promiscuous fold is capped at BORDERLINE because its shape is common, so
+                # a rescued name carries that warning rather than being withheld.
+                _prom = (" The fold is structurally promiscuous, so similarity need not imply"
+                         " function." if fs_promiscuous else "")
+                _head = (f"FoldSeek-only hit '{best_desc}'{ev_str}{sc_str}{pid_str} "
+                         f"[FS confidence: {fs_conf}] is BORDERLINE")
+                # Two independent hits in the name's own functional category. Coarser than
+                # rules.same_function(), which separates proteins inside a category.
+                _t3 = [t.strip() for t in str(row.get("foldseek_top3") or "").split("|")
+                       if t.strip() and t.strip() != "NA"]
+                # A characterized domain is itself the corroboration (lexicon section G lists
+                # each one with its activity and a reference), so it does not also need two
+                # agreeing top-3 hits. Coverage still applies.
+                _concordant = (sum(1 for t in _t3 if shares_category(t, best_desc)) >= 2
+                               or relevant_domain(best_desc) is not None)
+                if fs_euka_kingdom or fs_euka_desc:
+                    return (
+                        "hypothetical protein", "unknown function",
+                        "no_informative_hit", "euka_only_unsupported", _actionable, "hypothetical protein",
+                        f"{_head} and rests on eukaryote-specific evidence with no "
+                        f"same-function prokaryotic or viral support.{_title_note} "
+                        f"[review: euka-only-unsupported]",
+                    )
+                if not _have_cov:
+                    return (
+                        "hypothetical protein", "unknown function",
+                        "no_informative_hit", "borderline_no_coverage", _actionable, "hypothetical protein",
+                        f"{_head}; no target length is available for this run, so "
+                        f"transferability cannot be assessed.{_title_note} "
+                        f"[review: borderline-no-coverage]",
+                    )
+                if not _concordant:
+                    return (
+                        "hypothetical protein", "unknown function",
+                        "no_informative_hit", "borderline_unsupported", False, "hypothetical protein",
+                        f"{_head} and no two of its top-3 hits agree on the same functional "
+                        f"category, so the name is not corroborated.{_title_note} "
+                        f"[review: borderline-unsupported]",
+                    )
+                if _cov_ok:
+                    return (
+                        best_desc, best_cat,
+                        "foldseek", "borderline_rescue", True, best_desc,
+                        f"{_head}, but the match covers the target rather than a fragment of a "
+                        f"longer protein, so the name is transferable.{_prom}{_title_note} "
+                        f"[review: borderline-rescue]",
+                    )
+                return (
+                    "hypothetical protein", "unknown function",
+                    "no_informative_hit", "borderline_unsupported", False, "hypothetical protein",
+                    f"{_head} and covers {_tcov:.0%} of a {_tlen:.0f} aa target "
+                    f"({_tlen / _qlen:.1f}x the {_qlen:.0f} aa query), so the name is not "
+                    f"transferable.{_title_note} [review: borderline-unsupported]",
+                )
             return (
                 "hypothetical protein", "unknown function",
                 "no_informative_hit", "both_uninformative", False, best_desc,
@@ -1226,8 +1363,12 @@ def merge_annotations(row: pd.Series) -> tuple:
                     and _p_cat_txt in ("tail", "head and packaging", "connector")
                     and _category_from_text(_prok) != _p_cat_txt):
                 _prok = None
-            if _prok and is_informative(_prok) and not _fs_uninformative(_prok):
-                merged = f"{p_desc} / {_prok}" if is_informative(p_desc) else _prok
+            if (_prok and is_informative(_prok) and not _fs_uninformative(_prok)
+                    and not _is_phage_wrapper_only(_prok)):
+                # never join an uninformative/wrapper phold name into "X / Y"
+                _p_join = (is_informative(p_desc) and not _is_phage_wrapper_only(p_desc)
+                           and not _fs_uninformative(p_desc))
+                merged = f"{p_desc} / {_prok}" if _p_join else _prok
                 best_cat = _infer_function_cat(
                     p_desc if is_informative(p_desc) else _prok,
                     p_cat if is_informative(p_cat) else "unknown function")
@@ -1566,8 +1707,22 @@ def merge_annotations(row: pd.Series) -> tuple:
                 suggestion = fs_final  # fs_final is more specific
                 divergent_source = ("both agree" if agreement == "strong" else "merged")
             else:
-                suggestion = f"{p_final} / {fs_final}"
-                divergent_source = ("both agree" if agreement == "strong" else "merged")   # combined annotation
+                # Never carry an uninformative half into a merged name: 'head maturation
+                # protease / Putative phage-like protein' is worse than the informative half
+                # alone. The source label follows the half that is kept.
+                _p_ok = (is_informative(p_final) and not _is_phage_wrapper_only(p_final)
+                         and not _fs_uninformative(p_final))
+                _f_ok = (is_informative(fs_final) and not _is_phage_wrapper_only(fs_final)
+                         and not _fs_uninformative(fs_final))
+                if _p_ok and _f_ok:
+                    suggestion = f"{p_final} / {fs_final}"
+                    divergent_source = ("both agree" if agreement == "strong" else "merged")   # combined annotation
+                elif _p_ok or not _f_ok:
+                    suggestion = p_final
+                    divergent_source = "phold"
+                else:
+                    suggestion = fs_final
+                    divergent_source = "foldseek"
             explanation = (
                 f"DIVERGENT: both PHold (conf={p_conf}) and FoldSeek "
                 f"(score={fs_score:.0f}, evalue={fs_evalue:.2e}) are informative but disagree. "
@@ -1631,6 +1786,13 @@ def merge_annotations(row: pd.Series) -> tuple:
             # substring/prefix tests below.
             return {t for t in re.split(r"[^a-z0-9]+", str(s).lower())
                     if t and t not in _STOP}
+        # family-wide words excluded from the synonym-group test (step 3 of _shares_function)
+        _GROUP_GENERIC = frozenset({"hth", "helix-turn-helix", "winged helix", "dna binding",
+                                    "dna-binding", "regulator", "regulation", "atpase", "aaa",
+                                    "atp-binding"})
+        # (protease/peptidase stay: zinc-finger protease ~ metallopeptidase IS the same activity)
+        def _kw_hit(text, kws):
+            return any(re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", text) for k in kws)
         def _common_prefix_len(x, y):
             n = 0
             for cx, cy in zip(x, y):
@@ -1660,9 +1822,15 @@ def merge_annotations(row: pd.Series) -> tuple:
             # 3) synonym groups sourced from COMPLEMENTARY_CATEGORY_MAP value-lists
             # (reuse the curated map symmetrically; category label ignored here):
             # Fe-S~oxidoreductase, glycosidase~amidase, ParA~Soj, Fur~LexA, etc.
+            # Keywords match as WHOLE WORDS ('cro' is not in 'microbial', 'arc' not in
+            # 'search', 'para' not in 'separation'). Family-wide words shared by unrelated
+            # functions (HTH, DNA-binding, ATPase, regulator) do not count, or two proteins
+            # become "related" through a word both their descriptions happen to carry.
+            # Category-level complementarity is is_complementary()'s job.
             la, lb = str(a).lower(), str(b).lower()
             for _kws in COMPLEMENTARY_CATEGORY_MAP.values():
-                if any(k in la for k in _kws) and any(k in lb for k in _kws):
+                kws = [k for k in _kws if k not in _GROUP_GENERIC]
+                if _kw_hit(la, kws) and _kw_hit(lb, kws):
                     return True
             return False
         _t3_share = any(_shares_function(p_desc, t) for t in str(top3).split("|"))
@@ -1794,6 +1962,24 @@ def main():
             final_desc, source, action, flag, suggestion = (
                 p_name, "phold", "head_tail_conflict_review", True, p_name)
             final_cat = _infer_function_cat(p_name, final_cat)
+
+        # [review: partial-target] the FoldSeek name may describe a longer protein
+        # than this query (see _partial_target). A merged name drops its FoldSeek
+        # half (phold's name is kept); a FoldSeek-only / agreed name is kept.
+        _pt = _partial_target(row, final_desc, source)
+        if _pt:
+            p_name = clean_str(row.get("phold_product", ""))
+            if source == "merged" and is_informative(p_name):
+                explanation = (f"{explanation} | Merge stopped: {_pt}; kept PHold '{p_name}', "
+                               f"FoldSeek '{clean_str(row.get('foldseek_description', ''))}' is the "
+                               f"alternative. Was: {final_desc}. [review: partial-target]")
+                final_desc, source, suggestion = p_name, "phold", p_name
+                final_cat = _infer_function_cat(p_name, final_cat)
+            else:
+                # the base rule may have said "no review"; a partial-target hit overrides it
+                explanation = explanation.replace("; no review.", ".").replace(", no review.", ".")
+                explanation = f"{explanation} | {_pt}. [review: partial-target]"
+            action, flag = (action if flag else "partial_target_review"), True
 
         results.append({
             **row.to_dict(),   # keep all comparison columns
