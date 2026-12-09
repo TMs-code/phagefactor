@@ -86,7 +86,7 @@ phagefactor databases /data/phagefactor_db --pharokka --phold --pdb100 --swisspr
 layout, to run with plain Snakemake or combine with other workflows):
 
 ```bash
-snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.3.0
+snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.3.1
 cd myjob     # edit config/config.yaml (databases.db_root), put the FASTAs in input/fasta/
 snakemake --cores all --sdm conda
 ```
@@ -166,9 +166,18 @@ searchable/filterable table, and per gene the evidence behind the call (Phold, F
 top-3, curation reason, phynteny). Rebuild it for any run dir with
 `python scripts/09_report.py --run_dir <run_dir>`.
 
-Plus `updated_prophages.gb` (GenBank with `/product`, `/function`, `/note` provenance),
-and from the phynteny step, `05_phynteny/final_annotations_integrated.csv` +
-`05_phynteny/final_with_synteny.gb`. In **pangenome sub-mode** there is no GenBank;
+Plus `updated_prophages.gb` (GenBank with `/product`, `/function`, `/note` provenance).
+
+**Optionally** (`--config phynteny=true`, genome mode only) two neighbourhood-based
+signals are added: Phynteny's PHROG categories for genes the per-protein evidence left
+unknown, and phageFACTor's own C1/Cro switch hints (the divergent regulator pair,
+integration boundaries, lysis cassette, late operon). They come together — the switch
+hints are derived from phynteny's table. Output:
+`05_phynteny/final_annotations_integrated.csv` + `05_phynteny/final_with_synteny.gb`.
+Off by default: it wants 32 GB of memory and a one-off 2.5 GB model download
+([`docs/snakemake.md`](docs/snakemake.md)).
+
+In **pangenome sub-mode** there is no GenBank;
 instead `04_output/pangenome_reference.{csv,xlsx,faa}` is produced (one row per
 group + a DIAMOND/MMseqs-ready FASTA).
 Full column reference: [`docs/outputs.md`](docs/outputs.md).
@@ -216,6 +225,10 @@ Details: [`docs/curation_gates.md`](docs/curation_gates.md),
 [`docs/architecture.md`](docs/architecture.md).
 
 ---
+
+## Changes
+
+Release-by-release changes: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Citing
 

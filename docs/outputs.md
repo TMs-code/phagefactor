@@ -14,7 +14,7 @@
     ├── curated_annotations.csv     # written by 04_curate_annotations.py
     └── review_suggested.csv        # written by 05_build_output.py
                                      # (both in the curate step)
-05_phynteny/
+05_phynteny/                        # only when phynteny: true (genome mode)
 ├── phynteny.tsv  phynteny.gbk  phynteny_predictions.csv
 ├── final_annotations_integrated.csv  # phynteny merged into final_function
 ├── final_with_synteny.gb             # GBK with synteny/phynteny notes
@@ -62,7 +62,7 @@ of each of the FoldSeek top-3 hits, positionally parallel to `fs_top3`
 | `phold` | Phold-only: Phold call, no FoldSeek support |
 | `pharokka` | non-hypothetical, kept from Pharokka |
 | `manual_review` / `curation_suggestion` | needs_review rows (reviewer-edited / rule engine's suggestion accepted as-is) |
-| `structural-uncharacterised` | a CONFIDENT/GOOD fold match to an **unnamed** target (written by `07_integrate`). `final_product` keeps the target's header (often a DUF), so the fold is recorded — but the FUNCTION is unknown. **Do not count these as annotated.** |
+| `structural-uncharacterised` | **only in `05_phynteny/final_annotations_integrated.csv`**, never in this table: a CONFIDENT/GOOD fold match to an **unnamed** target (written by `07_integrate`). `final_product` keeps the target's header (often a DUF), so the fold is recorded — but the FUNCTION is unknown. **Do not count these as annotated.** |
 | `no_informative_hit` | still hypothetical: hits, but none naming a function |
 | `no_hit` | still hypothetical: no hit |
 
@@ -86,13 +86,11 @@ clean `pang_NNNNN` ids) back to the biological group names + sequences.
   back to the CSV.
 
 ## Phynteny step (`05_phynteny/`)
-- `05_phynteny/phynteny_predictions.csv` — synteny category + probability (≥0.8).
-- `05_phynteny/final_annotations_integrated.csv` — phynteny category merged into
-  `final_function` (phynteny priority on confident gaps) + `synteny_hint` (C1/Cro
-  switch, lysis cassette, integration module, late/structural operon).
-- `05_phynteny/final_with_synteny.gb` — GBK with synteny/phynteny notes.
-- `05_phynteny/run/` — `phynteny_run.log` (phynteny_transformer's verbose log) and
-  `phynteny_input.fasta` (the FASTA it wrote).
+Opt-in (`phynteny: true`, genome mode only); absent from a default run. The files are
+listed in the layout above. What they add: a synteny category + probability (≥0.8) per
+gene, merged into `final_function` with phynteny priority on confident gaps, plus a
+`synteny_hint` column (C1/Cro switch, lysis cassette, integration module,
+late/structural operon). `04_output/final_annotations_table.csv` is left unchanged.
 
 ## `04_output/curation/review_suggested.csv`
 Genes flagged for review, with the proposed name (`final_annotation`) and the reason

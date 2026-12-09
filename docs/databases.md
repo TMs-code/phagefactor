@@ -68,6 +68,26 @@ each source.
 Bacteria, 2157 = Archaea, 10239 = Viruses, 2759 = Eukaryota); afdb50 keeps
 `2,2157,10239`, dropping hits of a known other domain at parse time.
 
+### Checking a shared bank's taxonomy
+
+Step 02 asks FoldSeek for `taxid` / `taxname` / `taxlineage` as soon as a
+`<prefix>_taxonomy` file exists beside the DB, but the taxids themselves come from
+column 2 of `<prefix>_mapping`. A bank built without the accession → taxid join has
+the `_taxonomy` file and still answers every hit with `taxid 0` /
+`unclassified`: the run completes normally while the taxon filter, the
+eukaryote-only downgrade and the same-host ranking boost are all inert.
+
+`phagefactor check` reports this per database — `ok`, `taxid=0`, `no _mapping` or
+`no _taxonomy` — sampling the mapping rather than reading it whole. To confirm at
+the source:
+
+```bash
+cut -f2 <foldseek_dbs>/afdb50_db/afdb50_mapping | sort -u | head
+```
+
+A list of taxids is correct; a single `0` means the join is missing and the bank
+needs regenerating.
+
 ## RAM
 
 The afdb50 search needs a large-memory node. Two things keep it there and not higher:

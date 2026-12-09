@@ -83,7 +83,7 @@ Examples:
 
 ```bash
 phagefactor run --slurm --config run_dir=runs/webapi search_mode=webapi
-phagefactor run --slurm --config phynteny=false     # skip phynteny
+phagefactor run --slurm --config phynteny=true      # enable phynteny
 phagefactor run --slurm --config 'resources={"foldseek_search":{"runtime":720}}'
 ```
 
@@ -94,19 +94,36 @@ internet needed) with a genome map per prophage coloured by function, a filterab
 table and the evidence behind each call. It is built on the machine running
 Snakemake (a few seconds, no SLURM job), after phynteny when phynteny runs.
 
-### Phynteny runs by default
+### Optional: the two synteny signals
 
-Phynteny + synteny integration runs after curation
-unless `phynteny: false`. It is flagged so you always know:
+`phynteny: true` (or `--config phynteny=true`) adds two things that read gene
+*neighbourhood* rather than each protein on its own:
 
-- at the start: `[phageFACTor] PHYNTENY: ON (default) -> <run>/05_phynteny/final_annotations_integrated.csv`
+| Signal | From | What it gives |
+|---|---|---|
+| **Phynteny** categories | `phynteny_transformer` (step 06) | a PHROG functional category for genes the per-protein evidence left unknown, from the company they keep |
+| **C1/Cro switch hints** | phageFACTor's own `lib/synteny_hint.py` (step 07) | the lysogeny switch: a divergent regulator pair, plus integration boundaries, the lysis cassette and the late operon |
+
+They come together: step 07 reads phynteny's table, so there is no way to get the
+switch hints without running phynteny.
+
+**Genome mode only** — both need the PHROG-annotated GenBank that step 05 builds from
+a Pharokka run, which protein and pangenome mode do not produce.
+
+Off by default because of what it costs: **32 GB of memory** (the second-largest
+request in the workflow, after the FoldSeek search) and up to 2 h, plus a one-off
+2.5 GB ESM2 model download into `phynteny_cache` (default
+`~/.cache/phagefactor/phynteny`, shared by all runs). Nothing here uses a GPU.
+
+Either way the run says which:
+
+- at the start: `[phageFACTor] PHYNTENY: ON -> <run>/05_phynteny/final_annotations_integrated.csv`,
+  or `PHYNTENY: OFF (default)`
 - at the end: `PHYNTENY RAN: ...`, or `PHYNTENY WAS SKIPPED: <reason>` when no
-  GenBank could be built (e.g. plain protein mode).
+  GenBank could be built.
 
 `04_output/final_annotations_table.csv` is unchanged; the phynteny version is the
-separate `05_phynteny/final_annotations_integrated.csv`. Phynteny's ESM2 model
-(~2.5 GB) is downloaded once into `phynteny_cache` (default
-`~/.cache/phagefactor/phynteny`) and shared by all runs.
+separate `05_phynteny/final_annotations_integrated.csv`.
 
 ### One run dir per analysis
 
@@ -136,8 +153,8 @@ from now:
 | `06_phynteny.py`, `07_integrate.py`, `lib/synteny_hint.py` | phynteny only |
 | `09_report.py`, `lib/report_template.html` | the report only |
 
-Phynteny reads the final table, so every row that re-runs curate also re-runs
-phynteny, and the report is rebuilt after either. Editing only a step's shell
+When phynteny is enabled it reads the final table, so every row that re-runs curate
+also re-runs phynteny; the report is rebuilt after either. Editing only a step's shell
 command in the Snakefile does not re-run finished work (profiles:
 `rerun-triggers: [mtime, params, input, software-env]`).
 
@@ -165,7 +182,7 @@ The repo follows the
 so it also runs without the `phagefactor` command, and other workflows can include it:
 
 ```bash
-snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.3.0
+snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor myjob --tag v1.3.1
 cd myjob && snakemake --cores all --sdm conda
 ```
 

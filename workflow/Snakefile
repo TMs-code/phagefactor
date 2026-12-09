@@ -202,7 +202,12 @@ if _dbs is None:
     _dbs = os.environ.get("FOLDSEEK_DBS", "")
 FOLDSEEK_DBS = sorted(_dbs.split() if isinstance(_dbs, str) else [str(d) for d in _dbs])
 
-RUN_PHYNTENY = setting("phynteny", "RUN_PHYNTENY", True, bool)   # ON by default; flagged at start/end
+# OFF by default (flagged at start/end). It is an optional enrichment that costs a
+# GPU-class step and a 2.5 GB model download, and it needs a PHROG-annotated GenBank,
+# which only genome mode produces -- so ON by default made protein and pangenome runs
+# fail on a step they could never satisfy. Enabling it also enables the C1/Cro synteny
+# hints, which step 07 derives from phynteny's table.
+RUN_PHYNTENY = setting("phynteny", "RUN_PHYNTENY", False, bool)
 BATCH_SIZE   = setting("protein_batch_size", "PROTEIN_BATCH_SIZE", 50, int)
 PHOLD_GPU    = setting("phold_gpu", "PHOLD_USE_GPU", False, bool)
 PHOLDP_GPU   = setting("phold_proteins_gpu", "PHOLD_PROTEINS_USE_GPU", False, bool)
@@ -509,7 +514,12 @@ FAIL_DIR = f"{LOGS}/.failures"
 
 def guarded(rule_name, key, body):
     """Shell for one array job: skip when the rule is failing everywhere,
-    record the outcome otherwise."""
+    record the outcome otherwise.
+
+    The record directory is shared by jobs of the same rule running at the same
+    time, so a job must not assume it still exists when the job ends. Each access
+    re-creates it, and recording the outcome can never itself fail a job whose
+    work succeeded -- the bookkeeping is not the result."""
     d = f"{FAIL_DIR}/{rule_name}"
     return (
         f"mkdir -p {d}; "
@@ -518,8 +528,27 @@ def guarded(rule_name, key, body):
         f"echo \"skipped: $nf {rule_name} jobs failed and none succeeded; see their logs in {LOGS}/{rule_name}/\" "
         f"| tee {{log}} >&2; "
         f"exit 1; fi; "
-        f"if {body}; then touch {d}/{key}.ok; else touch {d}/{key}.fail; exit 1; fi"
+        f"if {body}; then mkdir -p {d} && touch {d}/{key}.ok || true; "
+        f"else mkdir -p {d} && touch {d}/{key}.fail || true; exit 1; fi"
     )
+
+
+def seed_fail_dir():
+    """Record the units this run will NOT re-do as already succeeded.
+
+    The skip above needs `ns == 0` to fire, and a resumed run does not re-run the
+    units that finished earlier, so without this the records show only the new
+    failures and FAIL_LIMIT of them would skip every remaining unit of the rule
+    however many had succeeded before."""
+    for rule_name, pattern in (
+        ("pharokka",        Path(PF.PHAROKKA_OUT_DIR).glob("*/.pharokka_done")),
+        ("phold",           Path(PF.PHOLD_OUT_DIR).glob("*/.phold_done")),
+        ("phold_proteins",  Path(PF.PHOLD_OUT_DIR).glob("proteins/batches/*/.batch_done")),
+    ):
+        d = Path(f"{FAIL_DIR}/{rule_name}")
+        for marker in pattern:
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{marker.parent.name}.ok").touch()
 
 
 # At launch, in the main process (never in a cluster job). Not an `onstart:`
@@ -527,16 +556,20 @@ def guarded(rule_name, key, body):
 # would then skip every job of a rule that failed in an earlier run.
 if not os.environ.get("SLURM_JOB_ID"):
     shutil.rmtree(FAIL_DIR, ignore_errors=True)
+    seed_fail_dir()
     print(f"[phageFACTor] project: {PROJECT}", file=sys.stderr)
     print(f"[phageFACTor] input : {INPUT_DIR}", file=sys.stderr)
     print(f"[phageFACTor] run   : {RUN_DIR}", file=sys.stderr)
     print(f"[phageFACTor] mode  : {INPUT_MODE}   search: {SEARCH_MODE}   "
           f"env: {TOOLS_LABEL}", file=sys.stderr)
     if RUN_PHYNTENY:
-        print(f"[phageFACTor] PHYNTENY: ON (default) -> {PHYNTENY_DIR}/final_annotations_integrated.csv"
-              f"   (skip with --config phynteny=false)", file=sys.stderr)
+        print(f"[phageFACTor] PHYNTENY: ON -> {PHYNTENY_DIR}/final_annotations_integrated.csv"
+              f"   (also enables the C1/Cro synteny hints)", file=sys.stderr)
+    elif INPUT_MODE == "genome":
+        print("[phageFACTor] PHYNTENY: OFF (default) — no synteny categories and no "
+              "C1/Cro hints. Enable with --config phynteny=true", file=sys.stderr)
     else:
-        print("[phageFACTor] PHYNTENY: OFF", file=sys.stderr)
+        print("[phageFACTor] PHYNTENY: OFF (default; needs genome mode)", file=sys.stderr)
 
 
 onsuccess:

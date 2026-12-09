@@ -9,8 +9,7 @@ below with a small worked example. Auto‑detection (`detect_input_type.py`) rea
 example_data/
 ├── genome_2campy/     # Example 1: genome mode  (2 Campylobacter prophages) — shipped, ready to run
 ├── protein_2citro/    # Example 2: protein / pre‑annotated‑CDS mode (2 Citrobacter prophages: phiNP, phiSM)
-├── run_smoke_test.sh  # end‑to‑end check on Example 1 (small local DBs; SEARCH_MODE=webapi for none)
-└── pangenome/         # Example 3: pangenome mode (bulk nucleotide CDS, no genome coords) — worked example to add
+└── run_smoke_test.sh  # end‑to‑end check on Example 1 (small local DBs; SEARCH_MODE=webapi for none)
 ```
 
 ---
@@ -29,8 +28,8 @@ The mode is auto-detected (`genome`). Run: copy `input/` into a project (`phagef
 ---
 ## Example 2 — PROTEIN / pre‑annotated‑CDS mode (2 Citrobacter prophages: phiNP, phiSM)
 Use when the CDS are **predefined** (e.g. host annotation quantified by RNAseq) — no
-pharokka. You provide the proteins + their coordinates/annotations. (Input files are
-not committed yet — see `protein_2citro/README.md`.) **Required input:**
+pharokka. You provide the proteins + their coordinates/annotations. See `protein_2citro/README.md`.
+**Required input:**
 ```
 input/
 ├── .input_type                       # contains the word: protein
@@ -68,16 +67,15 @@ then `phagefactor run`. It translates the CDS to protein (clean `pang_NNNNN` ids
 `<run>/split/pangenome/pangenome_id_map.csv`), runs protein mode (minus `prophage_windows.csv` + `genome/`
 → **no GBK / no phynteny**), and after curation builds
 `04_output/pangenome_reference.{csv,xlsx,faa}` (one row per group + a DIAMOND/MMseqs‑ready
-FASTA) for homology‑based annotation transfer. A shipped worked example is to be added.
+FASTA) for homology‑based annotation transfer.
 
 ---
 ## Expected output (any mode)
 `04_output/final_annotations_table.csv` (one row per CDS) + `04_output/curation/review_suggested.csv`
-(the few genes flagged for a human look) + `05_phynteny/final_annotations_integrated.csv`
-after the phynteny step. `run_smoke_test.sh` checks the table's schema and annotated
-fraction; it uses the small local databases (pdb100 + swissprot), or the web API with
+(the few genes flagged for a human look). With `phynteny: true` in genome mode there is
+also `05_phynteny/final_annotations_integrated.csv`. `run_smoke_test.sh` checks the
+table's schema and annotated fraction; it uses the small local databases (pdb100 + swissprot), or the web API with
 `SEARCH_MODE=webapi`, so a check needs no big database.
 
-> Status: both `genome_2campy/` and `protein_2citro/` (phiNP + phiSM, 173 proteins) are
-> shipped and runnable. After a run you may commit a small `final_annotations_table.csv`
-> subset under an `expected/` folder as an illustrative reference.
+> `genome_2campy/` and `protein_2citro/` (phiNP + phiSM, 173 proteins) are both runnable
+> as shipped.

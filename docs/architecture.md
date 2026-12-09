@@ -35,7 +35,7 @@ flowchart TD
     WS --> CO
     NS --> CO
     CO --> CU["04 curate + 05 output<br/>final table · GenBank · review list"]
-    CU --> PY["06 Phynteny + 07 synteny<br/>(needs genome coordinates)"]
+    CU --> PY["06 Phynteny + 07 synteny<br/>(opt-in; genome mode)"]
     CU --> PG["08 pangenome reference<br/>(pangenome mode)"]
     CU --> RE["09 report.html"]
     PY --> RE

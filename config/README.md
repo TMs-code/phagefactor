@@ -44,7 +44,7 @@ Deployed with [snakedeploy](https://snakedeploy.readthedocs.io), the workflow
 runs with plain Snakemake:
 
 ```bash
-snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor . --tag v1.2.0
+snakedeploy deploy-workflow https://github.com/TMs-code/phagefactor . --tag v1.3.1
 snakemake --cores all --sdm conda                     # this machine
 snakemake --sdm conda --executor slurm --jobs 50      # SLURM
 ```
@@ -52,7 +52,7 @@ snakemake --sdm conda --executor slurm --jobs 50      # SLURM
 The `config` handed to the module may hold both files' keys: the sections of
 `config.yaml` (`project`, `paths`, `databases`, `foldseek`, `compare`, `curate`,
 `phynteny`, `precomputed`) are merged over `config/config.yaml`, every other key
-is a `workflow.yaml` setting. `--config phynteny=false` switches Phynteny off.
+is a `workflow.yaml` setting. `--config phynteny=true` switches Phynteny on (off by default; genome mode only).
 
 With `--sdm conda`, Snakemake builds `envs/phagefactor.yaml` and
 `envs/phynteny.yaml` itself; the first Phynteny job downloads its models into

@@ -190,7 +190,9 @@ got=$(plan "$W/in_genome" "$W/web_smk" search_mode=webapi)
 
 echo "[7] phynteny"
 got=$(RUN_PHYNTENY= plan "$W/in_genome" "$W/g_smk")
-[[ "$got" == "phynteny=1 report=1" ]] && pass "phynteny ON by default (only it + the report left to run): $got" || fail "phynteny default: $got"
+[[ "$got" != *phynteny* ]] \
+    && pass "phynteny not planned by default, also in genome mode: $got" \
+    || fail "phynteny should be opt-in: $got"
 smk "$W/in_genome" "$W/g_smk" --config phynteny=true input_dir="$W/in_genome" run_dir="$W/g_smk" \
     && [[ -s "$W/g_smk/05_phynteny/final_annotations_integrated.csv" ]] \
     && grep -q "PHYNTENY RAN" "$W/last.log" && grep -q "PHYNTENY: ON" "$W/last.log" \
@@ -356,6 +358,20 @@ for i in 1 2 3 4 5; do touch "$D/runs/run/logs/smk/.failures/pharokka/old$i.fail
 ( cd "$D" && snakemake --cores 4 -R pharokka --config search_mode=none > "$W/last.log" 2>&1 ) \
     && pass "module: failure records of an earlier run cleared at launch" \
     || { fail "module: stale failure records skipped the jobs"; grep -m1 skipped "$W/last.log"; }
+# the record directory is shared between concurrent jobs of a rule: losing it must
+# not fail a job whose work succeeded (the mock removes it after writing its outputs)
+( cd "$D" && PF_TEST_WIPE_FAILDIR="$D/runs/run/logs/smk/.failures" \
+    snakemake --cores 4 -R pharokka --config search_mode=none > "$W/last.log" 2>&1 ) \
+    && pass "record dir removed mid-job: the job still succeeds" \
+    || { fail "record dir removed mid-job fails a job whose work succeeded"
+         grep -m2 -E "cannot touch|No such file" "$W/last.log"; }
+# a resumed run does not re-run finished units, so they are recorded as succeeded at
+# launch; otherwise FAIL_LIMIT new failures would skip every remaining unit
+rm -rf "$D/runs/run/logs/smk/.failures"
+( cd "$D" && snakemake -n --config search_mode=none > "$W/last.log" 2>&1 )
+ls "$D/runs/run/logs/smk/.failures/pharokka/"*.ok > /dev/null 2>&1 \
+    && pass "resume: units already finished are recorded as succeeded" \
+    || fail "resume: finished units not recorded (FAIL_LIMIT failures would skip the rest)"
 grep -qs "host_genus: Testgenus" "$D/.snakemake/phagefactor/config.yaml" \
     && pass "module config: a config.yaml section from the host is merged" || fail "module config section not merged"
 got=$(cd "$D" && snakemake -n --config search_mode=none 2>&1 | grep -c "Nothing to be done")
@@ -378,6 +394,41 @@ fi
     snakemake -s workflow/Snakefile -c 1 -d .test --forceall --rulegraph > "$W/last.log" 2>&1 ) \
     && grep -q 'label = "curate"' "$W/last.log" && pass "catalog rule graph from .test/ (no tools, no databases)" \
     || { fail "catalog rule graph"; tail -10 "$W/last.log"; }
+
+# =============================================================================
+echo
+echo "[12] phagefactor check: FoldSeek taxonomy wiring"
+# A bank whose <db>_mapping was built without the accession -> taxid join has a
+# _taxonomy file and answers every hit taxid 0, so it looks installed while the
+# taxon filter, the eukaryote downgrade and the host boost are all inert.
+TAXDB="$W/taxdb"
+rm -rf "$TAXDB"
+mkdir -p "$TAXDB/pharokka_db" "$TAXDB/foldseek_dbs/afdb50_db" "$TAXDB/foldseek_dbs/afdb_swissprot_db"
+touch "$TAXDB/pharokka_db/phrog_annot_v4.tsv" \
+      "$TAXDB/foldseek_dbs/afdb50_db/afdb50.dbtype" \
+      "$TAXDB/foldseek_dbs/afdb50_db/afdb50_taxonomy" \
+      "$TAXDB/foldseek_dbs/afdb_swissprot_db/afdb_swissprot.dbtype" \
+      "$TAXDB/foldseek_dbs/afdb_swissprot_db/afdb_swissprot_taxonomy"
+python3 -c "
+import sys
+root = sys.argv[1]
+with open(root + '/foldseek_dbs/afdb50_db/afdb50_mapping', 'w') as f:
+    for i in range(2000): f.write('%d\t0\n' % i)
+with open(root + '/foldseek_dbs/afdb_swissprot_db/afdb_swissprot_mapping', 'w') as f:
+    for i in range(2000): f.write('%d\t%d\n' % (i, 562 if i % 2 else 10239))
+" "$TAXDB"
+
+chk() { ( cd "$R" && PHAGEFACTOR_DB_ROOT="$TAXDB" python3 scripts/tools/check_databases.py 2>&1 ); }
+OUT="$(chk)"
+echo "$OUT" | grep -qE "afdb50 +taxid=0" \
+    && pass "check: a zeroed _mapping is reported, not read as installed taxonomy" \
+    || { fail "check: zeroed _mapping not reported"; echo "$OUT" | sed -n '/taxonomy/,$p' | head -8; }
+echo "$OUT" | grep -qE "afdb-swissprot +ok" \
+    && pass "check: a correctly wired _mapping passes" \
+    || { fail "check: wired _mapping misreported"; echo "$OUT" | sed -n '/taxonomy/,$p' | head -8; }
+echo "$OUT" | grep -q "foldseek.host_boost" \
+    && pass "check: names the features a broken taxonomy silently disables" \
+    || fail "check: broken taxonomy not explained"
 
 echo
 echo "[tests] ${N_PASS} passed, ${N_FAIL} failed   (work dir: $W)"

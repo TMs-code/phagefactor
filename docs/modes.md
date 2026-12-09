@@ -27,7 +27,8 @@ One nucleotide FASTA per prophage in `input/fasta/<NAME>.fasta`. The prophage na
 are the file names, sorted. `input/prophage_list.txt` is optional and overrides that:
 it sets the names *and* their order, which is how you run a subset of `input/fasta/`.
 ```
-00c pharokka → 01 phold → 01c merge → 02 → 03 → 04 → 05 → 06 → 07 → 09 report
+00c pharokka → 01 phold → 01c merge → 02 → 03 → 04 → 05 → 09 report
+(→ 06 → 07 before the report when phynteny: true)
 ```
 - Pharokka uses **Phanotate** (catches small phage ORFs; do not pass `--fast`). FASTA
   headers are reduced to the sequence id first (Phold rejects colons in the GenBank).
@@ -38,7 +39,7 @@ it sets the names *and* their order, which is how you run a subset of `input/fas
 ### Protein mode (mode 2 / bulk CDS)
 Bulk protein FASTA; **all sequences treated as hypothetical candidates**.
 ```
-00p split (50/batch) → 01p phold-proteins array → 01p merge → 02 → 03 → 04 → 05 → 06 → 07 → 09 report
+00p split (50/batch) → 01p phold-proteins array → 01p merge → 02 → 03 → 04 → 05 → 09 report
 ```
 - Batch size is fixed (`protein_batch_size: 50`) for reproducibility; last batch
   may be partial. CPU by default (`phold_proteins_gpu: true` for GPU).
@@ -72,8 +73,9 @@ workflow translates it and continues as protein mode.
   CDS set (≥ `PANGENOME_MIN_RECORDS`, default 20, short nucleotide-only records).
 - **`00p_split_protein_batches.py`** guards protein mode against nucleotide input:
   if the FASTA is DNA it stops before any job with a pointer to the pangenome path.
-- **No `prophage_windows.csv` / `genome/`** → step 05 skips the GenBank and there
-  is **no phynteny / synteny step** (they need per-gene genome coordinates). The
+- **No `prophage_windows.csv` / `genome/`** → step 05 skips the GenBank, so the
+  phynteny / synteny steps cannot run here even with `phynteny: true` (they need
+  per-gene genome coordinates; they are off by default in every mode). The
   `final_annotations_table.{csv,xlsx}` is still produced in full.
 - **`scripts/08_pangenome_reference.py`** — submitted automatically after curation
   in pangenome mode. Rejoins the final

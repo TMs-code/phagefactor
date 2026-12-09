@@ -26,7 +26,8 @@ input_mode:  null   # env INPUT_MODE   auto | genome | protein | pangenome      
 search_mode: null   # env SEARCH_MODE  local | webapi | none                    default local
                     #   webapi runs on the machine that launched snakemake (login node: needs internet)
 foldseek_dbs: null  # env FOLDSEEK_DBS e.g. "afdb-swissprot pdb100"             default all in config.yaml
-phynteny:    null   # env RUN_PHYNTENY  phynteny + synteny integration   default TRUE (flagged at start/end of the run)
+phynteny:    null   # env RUN_PHYNTENY  phynteny + the C1/Cro synteny hints   default FALSE
+                    #   (genome mode only: it needs the PHROG-annotated GenBank)
 
 # --- Software environments (<micromamba|conda> run -n <env> <command>) ---------
 # auto (default): the active environment when it has the tools (conda install of

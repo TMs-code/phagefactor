@@ -63,7 +63,7 @@ installed. When `phold_db/` does not exist, phold uses its own default location.
 | `input_mode` | `auto`, `genome`, `protein`, `pangenome` | `auto` |
 | `search_mode` | `local`, `webapi`, `none` | `local` |
 | `foldseek_dbs` | subset of the local DBs, e.g. `"afdb-swissprot pdb100"` | all |
-| `phynteny` | phynteny + synteny integration | `true` |
+| `phynteny` | phynteny + the C1/Cro synteny hints (genome mode only) | `false` |
 | `tools_env` / `phynteny_env` | conda env of the tools; `auto` = the active env if it has them, else `phagefactor` / `phynteny` | `auto` |
 | `slurm_partition`, `slurm_qos`, `slurm_account`, `slurm_email`, ... | SLURM submission | `common`, `fast`, none, none |
 | `resources:` | CPUs / memory / time per step | see the file |
@@ -95,7 +95,7 @@ One run dir per analysis. Relaunching on the same run dir redoes only what chang
 (an input FASTA, a rule, a threshold) or what failed; nothing is overwritten
 otherwise. For a second analysis of the same project use another run dir:
 `phagefactor run --config run_dir=runs/strict_evalue`. Each run dir contains
-`00c_pharokka/ ... 05_phynteny/` and `logs/`; the Snakemake job logs are in
+`00c_pharokka/ ... 04_output/` and `logs/` (plus `05_phynteny/` when `phynteny: true`); the Snakemake job logs are in
 `logs/smk/`. Re-run rules: [`snakemake.md`](snakemake.md).
 
 ## Environment variables

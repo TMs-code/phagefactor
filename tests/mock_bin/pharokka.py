@@ -43,3 +43,13 @@ with open(out / f"{a.p}_cds_final_merged_output.tsv", "w") as fh:
     for lt, s, e, st, an in rows:
         fh.write(f"{lt}\t{s}\t{e}\t{st}\t{a.p}\t{an}\n")
 print(f"mock pharokka: {n} CDS -> {out}")
+
+# Test hook. Jobs of one rule share the failure-record directory, so a concurrent
+# job starting can remove it between this job's mkdir and its final touch. Setting
+# PF_TEST_WIPE_FAILDIR to that directory reproduces it deterministically: the work
+# above succeeded, so the job must still succeed. See guarded() in the Snakefile.
+_wipe = os.environ.get("PF_TEST_WIPE_FAILDIR")
+if _wipe:
+    import shutil
+    shutil.rmtree(_wipe, ignore_errors=True)
+    print(f"mock pharokka: test hook removed {_wipe}")

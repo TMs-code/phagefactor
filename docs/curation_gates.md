@@ -331,10 +331,10 @@ override declare the evidence category it should carry in the final table.
 ## 10. Phynteny + synteny integration (`07_integrate.py`)
 
 Runs after `06_phynteny.py` (Phynteny Transformer) — both scripts are run by the
-phynteny step of the workflow (on by default). Merges two synteny-based signals
-into the final table. Phynteny IDs are **positional** (e.g. `<record>_0` = the first
-CDS in that GBK record), so they are mapped to `locus_tag` by CDS order within each
-record (exact; works in genome and protein mode).
+phynteny step of the workflow (opt-in: `phynteny: true`, genome mode only). Merges
+two synteny-based signals into the final table. Phynteny IDs are **positional**
+(e.g. `<record>_0` = the first CDS in that GBK record), so they are mapped to
+`locus_tag` by CDS order within each record (exact).
 
 - **Phynteny → `final_function` (priority).** When Phynteny is confident
   (`≥ threshold`, default 0.8) and names a real PHROG category, it **overwrites**
